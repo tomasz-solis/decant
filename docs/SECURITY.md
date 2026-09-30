@@ -1,54 +1,32 @@
-# Security Guidelines for Decant
+# Security
 
-## Warning: API Key Management
+## API keys
 
-### DO NOT:
-- Failed Share API keys in chat, emails, or messages
-- Failed Commit API keys to git (even in private repos)
-- Failed Include API keys in screenshots
-- Failed Hardcode API keys in source code
+Never share API keys in chat, email or messages, commit them to git (even in private repos), include them in screenshots, or hardcode them in source.
 
-### DO:
-- OK Store API keys in `.env` file (already in `.gitignore`)
-- OK Revoke compromised keys immediately
-- OK Use environment variables for sensitive data
-- OK Rotate API keys periodically
+Do store them in `.env` (already in `.gitignore`), use environment variables for secrets, revoke compromised keys at once, and rotate keys regularly.
 
-## Setting Up Your API Key Securely
+## Setting up your key
 
-### 1. Create/Revoke Keys
-- Go to: https://platform.openai.com/api-keys
-- Delete any compromised keys
-- Create a new key
+1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys), delete any compromised keys and create a new one.
+2. Add it to `.env`, with no spaces and no quotes:
 
-### 2. Store in .env File
-```bash
-# Edit the .env file
-nano .env
+   ```bash
+   nano .env
+   OPENAI_API_KEY=sk-proj-your-actual-key-here
+   ```
 
-# Add your key (no spaces, no quotes)
-OPENAI_API_KEY=sk-proj-your-actual-key-here
-```
+3. Check `.env` is ignored:
 
-### 3. Verify .env is in .gitignore
-```bash
-# Check that .env is ignored
-grep "^\.env$" .gitignore
-# Should output: .env
-```
+   ```bash
+   grep "^\.env$" .gitignore   # should print: .env
+   ```
 
-### 4. Never Commit .env
-```bash
-# Before committing, always check:
-git status
+4. Before committing, run `git status`. `.env` should be untracked or not listed, never under "Changes to be committed".
 
-# .env should appear under "Untracked files" or not at all
-# NEVER under "Changes to be committed"
-```
+## How the key is loaded
 
-## Using the .env File
-
-The `scripts/extract_features.py` script automatically loads from `.env`:
+`scripts/extract_features.py` loads `.env` automatically:
 
 ```python
 from dotenv import load_dotenv
@@ -57,27 +35,18 @@ load_dotenv()  # Loads .env file
 api_key = os.getenv("OPENAI_API_KEY")  # Reads from .env
 ```
 
-## What to Do If You Exposed a Key
+## If you exposed a key
 
-1. Immediately revoke at https://platform.openai.com/api-keys
-2. Create a new key
-3. Update your `.env` file with the new key
-4. Check git history - if committed, consider it permanently compromised
-5. Rotate any other keys that might have been exposed
+1. Revoke it now at [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
+2. Create a new key.
+3. Put the new key in `.env`.
+4. Check git history. If the key was ever committed, treat it as permanently compromised.
+5. Rotate any other keys that might have been exposed.
 
-## Best Practices
+## Good practice
 
-- Store `.env` file ONLY on your local machine
-- Use different API keys for dev/staging/production
-- Set spending limits on API keys
-- Monitor usage regularly
-- Use read-only keys when possible
-- Enable MFA on your OpenAI account
-
-## Best Practices for Data Projects
-
-Demonstrating security awareness is critical:
-- Always use environment variables for secrets
-- Implement proper secret management
-- Document security practices
-- Never compromise on security for convenience
+- Keep `.env` on your local machine only.
+- Use different keys for development, staging and production.
+- Set spending limits on keys and monitor usage.
+- Use read-only keys where possible.
+- Turn on MFA for your OpenAI account.

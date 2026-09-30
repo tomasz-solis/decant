@@ -134,7 +134,7 @@ def render(
         st.caption("Browsing the gallery and palate maps still works.")
     else:
         st.markdown("## Add Wine to Collection")
-        st.caption("Enter wine name or upload a photo - AI extracts everything else")
+        st.caption("Enter a wine name or upload a photo. AI extracts the rest.")
 
         # `history_df` is the parameter - no reload needed.
 
@@ -219,7 +219,7 @@ def render(
         else:
             # Photo upload mode
             st.markdown("### Snap a Photo")
-            st.caption("Point your camera at the wine label - AI does the rest!")
+            st.caption("Point your camera at the label. AI does the rest.")
 
             uploaded_file = st.file_uploader(
                 "Tap to open camera or choose photo",
@@ -483,7 +483,7 @@ def render(
 
             # 95% PRE-POPULATED "STORE MODE" UI
             st.markdown("### Store Mode - Quick Log")
-            st.caption("AI extracted everything - only 3 inputs needed from you!")
+            st.caption("AI extracted everything. Only 3 inputs needed from you.")
 
             # OPTIMIZED FORM: 3 inputs in one clean row [Score, Price, Like-Toggle]
             col1, col2, col3 = st.columns([2, 1, 1])

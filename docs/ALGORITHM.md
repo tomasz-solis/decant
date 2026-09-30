@@ -1,96 +1,94 @@
-# Algorithm - centred cosine + alignment-led verdict
+# Algorithm: centred cosine and an alignment-led verdict
 
-Two related changes to how the palate match score is computed and presented. Both shipped after the original "plain cosine" v1.
+Two changes to how the palate match score is computed and shown, both made after the original plain-cosine v1.
 
 ## What changed
 
-The palate match score used to be plain cosine similarity between a wine's feature vector and the mean of liked wines, mapped from `[-1, 1]` to `[0, 100]` via `(x + 1) / 2 * 100`.
+The score used to be plain cosine similarity between a wine's feature vector and the mean of liked wines, mapped from `[-1, 1]` to `[0, 100]` with `(x + 1) / 2 * 100`.
 
-That mapping is mathematically correct in general, but wrong for this app's data. All five features (acidity, fruitiness, body, tannin, minerality) are positive, bounded in `[1, 10]`. Cosine between two positive 5D vectors is bounded approximately in `[0.5, 1]`. The `(x + 1) / 2` mapping therefore produces scores in `[75, 100]` - a "neutral" wine reads as ~85% match, a strong match as ~95%.
+That mapping is correct in general but wrong for this data. All five features (acidity, fruitiness, body, tannin, minerality) are positive and bounded in `[1, 10]`. Cosine between two positive 5D vectors lands roughly in `[0.5, 1]`, so the mapping produced scores in `[75, 100]`: a neutral wine read as about 85% match and a strong match as about 95%.
 
-Under v2, both vectors are centred against the population mean (the average across all rated wines) before cosine is computed. Centred cosine genuinely uses the full `[-1, 1]` range, so the `(x + 1) / 2` mapping recovers a meaningful `[0, 100]` spread.
+In v2, both vectors are centred on the population mean (the average across all rated wines) before the cosine. Centred cosine really uses the full `[-1, 1]` range, so `(x + 1) / 2` gives a meaningful `[0, 100]` spread.
 
 ## What "match" means now
 
-- 100: this wine deviates from typical wines in the same direction as the wines you've liked
-- 50: no correlation between this wine's deviation from typical and your liked wines' deviation from typical
-- 0: this wine deviates in the opposite direction
-
-The semantic shift is real. Under v1, a high score meant "this wine's raw feature vector points in a similar direction to your liked wines' raw feature vector" - which, given all features are positive, was almost always true. Under v2, a high score means "this wine is unusual in the same way your liked wines are unusual."
-
-## What old scores would now look like
-
-Run on the test fixture (5 wines: 3 liked Albariños, 1 liked Rioja, 1 disliked Red):
-
-| wine                         | v1 match | v2 match |
-|------------------------------|----------|----------|
-| similar Albariño-style white | ~95      | ~100     |
-| wine at population mean      | ~85      | 50       |
-| opposite style (tannic red)  | ~25      | 0        |
-
-The headline differences:
-- A wine that's *average* now reads as 50, not 85
-- An opposite-style wine reads as 0, not 25
-- Strong matches stay high
-
-If you look at a wine you previously rated 92% and it now scores 65%, that isn't a regression. The old 92% was inflated.
-
-## Verdict logic - alignment and confidence as separate dimensions
-
-The verdict shown to the user is not derived from a single threshold on `palate_match × confidence_factor`. That used to be the design and it was wrong, for the reason called out in [the display fix commit](#): high alignment with low confidence was rendering as "65% Strong Match," which read like a regression to anyone whose mental model was "Strong Match means a high number."
-
-Now the engine considers alignment and confidence as separate facts:
-
-| condition | verdict |
+| Score | Meaning |
 |---|---|
-| `palate_match ≥ 70` AND `confidence_factor ≥ 0.6` |  Strong Match |
-| `palate_match ≥ 70` AND `confidence_factor < 0.6` |  Promising - rate more to confirm |
-| `palate_match ≥ 55` | Warning Worth Exploring |
-| `palate_match < 55` |  Different Style |
+| 100 | The wine differs from a typical wine in the same direction as the wines you liked |
+| 50 | No relation between how this wine differs from typical and how your liked wines do |
+| 0 | The wine differs in the opposite direction |
 
-The UI shows `palate_match` as the headline number, with confidence presented qualitatively ("moderate, based on 3 wines") in a breakdown panel. The multiplication formula is no longer surfaced anywhere - it conflated two different things that the user benefits from reading independently.
+The meaning changed. In v1 a high score meant "this wine's raw feature vector points roughly the same way as your liked wines", which with all-positive features was almost always true. In v2 it means "this wine is unusual in the same way your liked wines are".
 
-`palate_match ≥ 70` corresponds to centred cosine ≥ 0.4 - solidly positive alignment with the liked-deviation pattern. `confidence_factor ≥ 0.6` corresponds to roughly 3+ liked wines under the exponential confidence formula.
+## How old scores compare
 
-`likelihood_score` (the product) is still computed and exposed on the `PalateScore` dataclass for backward compatibility, but nothing in the UI reads it. The `Verdict` enum in `constants.py` is marked legacy for the same reason - no live code consumes it.
+On the test fixture (5 wines: 3 liked Albariños, 1 liked Rioja, 1 disliked red):
 
-These thresholds are based on theoretical reasoning, not empirical calibration. With a real labelled dataset ("the app said Strong Match - was it actually a strong match?") they should be retuned. Until then, treat them as defensible-but-uncertified.
+| Wine | v1 match | v2 match |
+|------------------------------|----------|----------|
+| Similar Albariño-style white | ~95 | ~100 |
+| Wine at the population mean | ~85 | 50 |
+| Opposite style (tannic red) | ~25 | 0 |
 
-## Cold-start behaviour
+An average wine now reads 50, not 85; an opposite style reads 0, not 25; strong matches stay high. A wine that used to score 92% and now scores 65% isn't a regression. The old 92% was inflated.
 
-Centring against a population mean requires the population mean to be meaningful. With fewer than 3 rated wines, the mean is too noisy to centre against - centring would *add* variance rather than removing baseline bias. In that regime, the engine falls back to plain cosine. This is documented in `_centred_cosine` and tested in `test_falls_back_to_plain_cosine_with_small_history`.
+## Verdict: alignment and confidence kept apart
 
-The fallback applies regardless of how many wines are liked vs disliked - it's about total rated wines (`n_total >= 3`), not liked wines (`n_liked`).
+The verdict isn't a single threshold on `palate_match × confidence_factor`. That was the old design and it was wrong: high alignment with low confidence showed as "65% Strong Match", which looked like a regression to anyone who expects "Strong Match" to mean a high number.
+
+The engine now treats alignment and confidence as separate facts:
+
+| Condition | Verdict |
+|---|---|
+| `palate_match ≥ 70` and `confidence_factor ≥ 0.6` | Strong Match |
+| `palate_match ≥ 70` and `confidence_factor < 0.6` | Promising: rate more to confirm |
+| `palate_match ≥ 55` | Worth Exploring |
+| `palate_match < 55` | Different Style |
+
+The UI shows `palate_match` as the headline number, with confidence described in words ("moderate, based on 3 wines") in a breakdown panel. The multiplied figure isn't shown anywhere; it mixed two things the user is better off reading separately.
+
+`palate_match ≥ 70` corresponds to a centred cosine of at least 0.4, clearly positive alignment with the liked pattern. `confidence_factor ≥ 0.6` is roughly 3 or more liked wines under the exponential confidence formula.
+
+`likelihood_score` (the product) is still computed and exposed on the `PalateScore` dataclass for backward compatibility, but the UI doesn't read it. The `Verdict` enum in `constants.py` is marked legacy for the same reason: no live code uses it.
+
+The thresholds come from reasoning, not calibration. With a labelled dataset ("the app said Strong Match; was it?") they should be retuned. Until then, treat them as defensible but uncertified.
+
+## Cold start
+
+Centring needs a meaningful population mean. With fewer than 3 rated wines the mean is too noisy, and centring would add variance instead of removing baseline bias. In that case the engine falls back to plain cosine. This is documented in `_centred_cosine` and tested in `test_falls_back_to_plain_cosine_with_small_history`.
+
+The fallback depends on the total number of rated wines (`n_total >= 3`), not on how many are liked (`n_liked`).
 
 ## What this doesn't fix
 
-The centring point is the *user's own history* mean, which is small-sample noisy until you have a few dozen wines rated. A better long-term option is centring against a reference population (a corpus of typical wines). That's not in scope for v2.
+The centring point is your own history's mean, which is noisy until a few dozen wines are rated. Centring on a reference population (a corpus of typical wines) would be better long term, but isn't in scope for v2.
 
-The exponential confidence factor (`1 - e^(-0.4N)`) was not changed. It still dampens scores when sample size is low. The α=0.4 is itself uncalibrated - empirically it gives moderate confidence around N=5 and high confidence around N=10, which feels right for a household tool, but isn't derived from anything.
+The exponential confidence factor (`1 - e^(-0.4N)`) is unchanged and still damps scores when the sample is small. Its α=0.4 isn't calibrated either: it gives moderate confidence around N=5 and high around N=10, which feels right for a household tool but isn't derived from anything.
 
-## File-level summary
+## Where it lives
 
-- `palate_engine.py:_compute_ideal_profile`: stores `population_mean` and `n_total` alongside the per-colour ideal vectors
-- `palate_engine.py:_centred_cosine`: the v2 similarity function. Falls back to plain cosine when `n_total < 3`.
-- `palate_engine.py:cosine_similarity`: still around for the fallback path; docstring warns about the positive-vector caveat
-- `palate_engine.py:calculate_match`: uses `_centred_cosine`; verdict is built from `palate_match` and `confidence_factor` separately, not from `likelihood_score`
-- `ui/tab_add_wine.py`: headline display number is `palate_match`. Breakdown panel presents alignment and confidence as parallel facts.
-- `constants.py:Verdict`: marked legacy; not read anywhere
-- `tests/test_palate_engine.py`: `TestCentredCosine` and `TestPopulationMean` pin the v2 math; the new verdict tests pin "high alignment + low confidence → Promising, not Strong"
+| Location | What |
+|---|---|
+| `palate_engine.py:_compute_ideal_profile` | Stores `population_mean` and `n_total` next to the per-colour ideal vectors |
+| `palate_engine.py:_centred_cosine` | The v2 similarity. Falls back to plain cosine when `n_total < 3`. |
+| `palate_engine.py:cosine_similarity` | Kept for the fallback; its docstring warns about the positive-vector caveat |
+| `palate_engine.py:calculate_match` | Uses `_centred_cosine`; builds the verdict from `palate_match` and `confidence_factor` separately, not from `likelihood_score` |
+| `ui/tab_add_wine.py` | Headline number is `palate_match`; the breakdown panel shows alignment and confidence side by side |
+| `constants.py:Verdict` | Marked legacy; not read anywhere |
+| `tests/test_palate_engine.py` | `TestCentredCosine` and `TestPopulationMean` pin the v2 maths; the verdict tests pin "high alignment and low confidence gives Promising, not Strong" |
 
-## Score stability under repeated extraction
+## Score stability across repeated extractions
 
-Two layers of the score path interact with non-determinism in different ways, and it's worth being honest about both.
+Two parts of the scoring path react differently to non-determinism.
 
-The engine math is deterministic. Given the same candidate feature vector and the same history, `calculate_match` returns the bit-identical score every time. This is pinned by `TestScoreDeterminism` (5 successive calls on the same inputs must produce one unique value; row order in the history must not affect the result).
+The engine maths is deterministic. Given the same candidate features and history, `calculate_match` returns a bit-identical score every time. `TestScoreDeterminism` pins this: 5 calls on the same inputs give one value, and the order of history rows doesn't change the result.
 
-The candidate feature vector is only as stable as the LLM that produced it. For text-entered wines, the five flavour features (acidity, fruitiness, body, tannin, minerality) come from `predictor.extract_wine_data` - a single OpenAI call. The call uses `temperature=0` and `seed=OPENAI_SEED`, but OpenAI's own docs state seed is best-effort; the `system_fingerprint` can change between requests and the output can vary. Centred cosine measures the *angle* between (candidate − population_mean) and (ideal − population_mean), so when a wine sits near the population mean, a small feature wobble swings the angle non-linearly and the score moves a few percent.
+The candidate features are only as stable as the LLM that produced them. For wines entered as text, the five flavour features come from one OpenAI call in `predictor.extract_wine_data`, with `temperature=0` and `seed=OPENAI_SEED`. OpenAI says the seed is best effort: the `system_fingerprint` can change between requests and the output can vary. Centred cosine measures the angle between (candidate − population mean) and (ideal − population mean), so for a wine near the population mean, a small change in features swings the angle non-linearly and the score moves a few percent.
 
-To bound this, `extract_wine_data` is cached by wine name (file-based SHA256 keyed on the prompt + model). The first extraction is frozen; subsequent calls with the same wine name return the cached features bit-identical. With the cache populated, the candidate vector cannot drift, and the score is stable for the lifetime of the cache entry.
+To limit this, `extract_wine_data` is cached by wine name (a file-based SHA256 of the prompt and model). The first extraction is frozen; later calls with the same name return the cached features exactly, so the score can't drift while the cache entry lives.
 
-Where the residual instability comes from. When the cache is cold - first extraction of a wine, after the 24h TTL expires, or in any scenario that hits the LLM fresh - the score reflects whatever features that particular call returned. Two cold extractions of the same wine, hours apart, can land on slightly different feature vectors (e.g. acidity 7.2 vs 7.6) and so produce scores a few percent apart (observed spread: ~3 - 4 points on a Burgundy white near the user's population mean). This is upstream of the algorithm and not fixable on our side without either (a) replacing the LLM-inferred features with a deterministic source, or (b) accepting OpenAI's eventual deterministic-output guarantees if they ship them.
+The remaining instability: when the cache is cold (the first extraction of a wine, after the 24-hour TTL expires, or any fresh LLM call), the score reflects whatever that call returned. Two cold extractions hours apart can give slightly different features (for example acidity 7.2 vs 7.6) and scores a few points apart; about 3 to 4 points was observed on a Burgundy white near the population mean. That's upstream of the algorithm and can't be fixed here without a deterministic feature source, or OpenAI shipping deterministic outputs.
 
-What the user actually experiences. Within a single Streamlit session, after the first extraction, the score is rock-stable - every rerun reads cached features. Across full app reloads or after the cache expires, the score can drift by a few percent. The headline number is rounded to one decimal, the verdict bands are wide ("Strong Match" covers ~75 - 100), and a 3-point swing rarely crosses a band - so the qualitative judgement is stable even when the digit-level number isn't.
+In practice: within one Streamlit session, after the first extraction, the score doesn't move, because every rerun reads cached features. Across full reloads or after the cache expires it can drift a few percent. The headline is rounded to one decimal and the verdict bands are wide ("Strong Match" covers about 75 to 100), so a 3-point swing rarely changes the verdict, even when the digits move.
 
-Why not just disable the LLM path. The text-entry flow exists because users often enter wines they've seen on a list or at a restaurant without having a photo. Removing LLM inference here would force everyone to either upload a photo or enter five sliders manually, which defeats the point. The trade-off - accept a few percent of LLM-induced jitter in exchange for "type a name, get a score" - is the right one for a household tool. A production system with stricter stability requirements would need a deterministic feature source (a vetted producer/region lookup table, or a fine-tuned model exposed via batch inference).
-
+Why keep the LLM path: people often enter wines they saw on a list or in a restaurant, with no photo. Without LLM inference they'd have to upload a photo or set five sliders by hand, which defeats the point. Accepting a few percent of jitter for "type a name, get a score" is the right trade for a household tool. A system with stricter stability needs would want a deterministic feature source, such as a vetted producer and region lookup table, or a fine-tuned model served through batch inference.

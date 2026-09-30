@@ -65,7 +65,7 @@ def render(history_df: pd.DataFrame) -> None:
     )
 
     if history_df is None or len(history_df) == 0:
-        st.info("No wines in your collection yet. Add wines to see them here!")
+        st.info("No wines in your collection yet. Add wines to see them here.")
         show_empty_data_diagnostics()
         return
 
@@ -504,8 +504,8 @@ def _render_card_edit(wine: pd.Series, wine_idx: int) -> None:
 
                 if not result:
                     st.error(
-                        "Save returned no row - the wine may no longer "
-                        "exist or you may not have permission to edit it."
+                        "Save returned no row. The wine may no longer exist, or you may not have "
+                        "permission to edit it."
                     )
                     return
 

@@ -2,37 +2,35 @@
 
 *Taste, with confidence.*
 
-A household wine app. Take a photo of a bottle, or type the name, and Decant predicts how much you'll like it based on the wines you've already rated. Built for two users sharing a single cellar - not multi-tenant SaaS.
+A household wine app. Photograph a bottle or type its name, and Decant predicts how much you'll like it from the wines you've already rated. Built for two people sharing one cellar, not as multi-tenant SaaS.
 
 ## What it does
 
-- Add wines - upload a label photo (OpenAI Vision extracts the producer, region, vintage, and tasting features) or type the name (the model infers a feature profile from training-data context).
-- Predict palate match - a centred-cosine score against the average flavour profile of the wines you've liked. See [docs/ALGORITHM.md](docs/ALGORITHM.md) for the math.
-- Browse the collection - search and filter, with a "you've had this" badge if a wine you're adding matches one already in the cellar.
-- See your palate at a glance - a stats tab with top regions, top wines, and your ideal flavour profile per wine colour.
+- Add wines: upload a label photo (OpenAI Vision extracts producer, region, vintage and tasting features) or type the name (the model infers a feature profile from what it knows about the wine).
+- Predict palate match: a centred-cosine score against the average flavour profile of the wines you liked. The maths is in [docs/ALGORITHM.md](docs/ALGORITHM.md).
+- Browse the collection: search and filter, with a "you've had this" badge when a new wine matches one already in the cellar.
+- See your palate at a glance: a stats tab with top regions, top wines and your ideal flavour profile per wine colour.
 
 ## Architecture
 
-- Streamlit for the UI
-- Supabase (PostgreSQL + Auth) for the wine table and household login
-- OpenAI for photo extraction and text inference (Vision + chat completions)
-- No background workers, no scheduled tasks, no caching layer beyond Streamlit's built-ins. It's a single Python process per user session.
+- Streamlit for the UI.
+- Supabase (PostgreSQL and Auth) for the wine table and household login.
+- OpenAI for photo extraction and text inference (Vision and chat completions).
+- No background workers, scheduled tasks or caching beyond Streamlit's built-ins: one Python process per user session.
 
-The household uses one Supabase account. Anonymous visitors can browse the gallery and palate maps but can't add wines or call the OpenAI API.
+The household shares one Supabase account. Anonymous visitors can browse the gallery and palate maps but can't add wines or call the OpenAI API.
 
 ## Setup
 
-Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv run --with-requirements requirements.txt streamlit run app.py
 ```
 
-That launches the app locally at `http://localhost:8501`. Without
-secrets, Decant opens in read-only local preview mode using the bundled
-`data/history.csv` sample.
+The app opens at `http://localhost:8501`. Without secrets, it runs in read-only preview mode on the bundled `data/history.csv` sample.
 
-To connect the live cellar, add `.streamlit/secrets.toml` with:
+To connect the live cellar, add `.streamlit/secrets.toml`:
 
 ```toml
 OPENAI_API_KEY = "sk-..."
@@ -42,7 +40,7 @@ CELLAR_ID = "..."               # UUID of the row in the cellars table
 CONTACT_EMAIL = "you@example.com"  # optional; used for the 'need help?' mailto
 ```
 
-See [docs/GET_SUPABASE_KEYS.md](docs/GET_SUPABASE_KEYS.md) for how to find the URL and anon key. The `CELLAR_ID` is the UUID of the cellar row your household owns.
+The Supabase URL and anon key are in your project's API settings. `CELLAR_ID` is the UUID of your household's cellar row.
 
 ## Tests
 
@@ -50,11 +48,11 @@ See [docs/GET_SUPABASE_KEYS.md](docs/GET_SUPABASE_KEYS.md) for how to find the U
 uv run pytest --no-cov -q
 ```
 
-The suite covers the palate engine, data access layer, schema validation, Supabase session helpers, the styling regression (no inline CSS in `app.py`), and wine matching for prior-tasting detection.
+The suite covers the palate engine, the data access layer, schema validation, Supabase session helpers, a styling regression (no inline CSS in `app.py`) and wine matching for spotting wines you've had before.
 
 ## Repository layout
 
-```
+```text
 app.py                          Streamlit entry point. Routes to tab modules.
 src/decant/
     palate_engine.py            Centred-cosine scoring + verdict assignment.
@@ -76,14 +74,14 @@ src/decant/
         tab_stats.py            Tab 3 body.
         tab_gallery.py          Tab 4 body.
 tests/                          pytest suite.
-docs/                           Algorithm, security, Supabase setup.
+docs/                           Algorithm, security, design system.
 sql/                            Migrations and RLS policies.
 ```
 
 ## Status
 
-Personal project, household use only. Not actively soliciting external contributions or feature requests.
+A personal project for household use. Not looking for outside contributions or feature requests.
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

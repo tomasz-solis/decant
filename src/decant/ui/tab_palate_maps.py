@@ -57,7 +57,7 @@ def _render_palate_maps(history_df: pd.DataFrame) -> None:
     instead of an empty chart.
     """
     if history_df.empty:
-        st.info("No wine data available. Add wines to see your palate maps!")
+        st.info("No wine data yet. Add wines to see your palate maps.")
         return
 
     if "liked" in history_df.columns:
@@ -67,8 +67,7 @@ def _render_palate_maps(history_df: pd.DataFrame) -> None:
 
     if liked_wines.empty:
         st.warning(
-            "No liked wines yet. Add wines and mark them as liked to see "
-            "your palate maps!"
+            "No liked wines yet. Add wines and mark them as liked to see your palate maps."
         )
         return
 

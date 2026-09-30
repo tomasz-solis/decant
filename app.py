@@ -238,7 +238,7 @@ def main():
 
     # Guest mode banner
     if is_guest:
-        st.info("**Guest mode** - You can browse the collection. Log in to add wines.")
+        st.info("Guest mode: you can browse the collection. Log in to add wines.")
 
     # Streamlit Cloud deployment warning (persistent at top)
     if IS_STREAMLIT_CLOUD:

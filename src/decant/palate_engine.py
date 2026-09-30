@@ -233,7 +233,7 @@ class PalateEngine:
                 n_samples=0,
                 confidence_factor=0.0,
                 verdict="First Wine",
-                explanation="No history yet - this will establish your baseline",
+                explanation="No history yet. This wine sets your baseline.",
             )
 
         if wine_color and self.history_df is not None:
@@ -293,7 +293,7 @@ class PalateEngine:
             # High alignment but not enough data: call it Promising
             # rather than Strong, so the verdict copy doesn't oversell
             # what's still an early signal.
-            verdict = "Promising - rate more to confirm"
+            verdict = "Promising: rate more to confirm"
             explanation = (
                 f"High flavor alignment ({palate_match:.0f}%), but "
                 f"only {n_samples} wine(s) rated so far"
