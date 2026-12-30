@@ -31,6 +31,22 @@ export function Score({ bottle: { color, rating } }: { bottle: Bottle }) {
   );
 }
 
+/** What the wine usually smells and tastes like, as far as it is known. */
+export function Notes({ wine }: { wine: Wine }) {
+  const known = Object.entries({ Smell: wine.smell, Taste: wine.taste, Body: wine.body }).filter(([, text]) => text);
+  if (!known.length) return null;
+  return (
+    <dl className="notes">
+      {known.map(([name, text]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** The score you are likely to give, and how good these guesses have been so far. */
 export function Expected({ wine, cellar }: { wine: Wine; cellar: Bottle[] }) {
   const { checked, expect, missing } = replay(cellar);

@@ -7,6 +7,10 @@ export type Wine = {
   color: "White" | "Red" | "Rosé" | "Orange" | null;
   region: string;
   grape: string | null;
+  /** What it usually smells and tastes like. These are not your own words. */
+  smell?: string | null;
+  taste?: string | null;
+  body?: "Light" | "Medium" | "Full" | null;
 };
 
 export type Rating = {

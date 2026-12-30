@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handle } from "../../supabase/functions/look-up/index.ts";
 
-const WINE = { found: true, name: "Brétema  2023", producer: "Pazo Brétema", vintage: 2023, color: "White", region: null, grape: "" };
+const WINE = { found: true, name: "Brétema  2023", producer: "Pazo Brétema", vintage: 2023, color: "White", region: null, grape: "", smell: "Lime  and salt", taste: "none", body: "Light" };
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
 
 /** A reply in OpenAI's form: the search first, then the message. */
@@ -34,6 +34,7 @@ test("a photo and a name both give a clean wine", async () => {
   const photo = await ask(JPEG);
   assert.deepEqual(photo.wine, {
     name: "Brétema", producer: "Pazo Brétema", vintage: 2023, color: "White", region: "", grape: null,
+    smell: "Lime and salt", taste: null, body: "Light",
   });
   assert.ok(photo.sent[1]!.body.includes("data:image/jpeg;base64,/9j/AQID"));
   assert.equal((await ask(named("bretema 2023"))).wine.vintage, 2023);
@@ -43,8 +44,8 @@ test("the AI cannot add or change the year of a typed name, or send odd values t
   assert.equal((await ask(named("bretema"))).wine.vintage, null);
   assert.equal((await ask(named("bretema 2021"))).wine.vintage, 2021);
   assert.equal((await ask(named("bretema 2099"))).wine.vintage, null);
-  const odd = (await ask(JPEG, { ai: { ...WINE, vintage: 3024, color: "Blue", producer: 7 } })).wine;
-  assert.deepEqual([odd.vintage, odd.color, odd.producer], [null, null, ""]);
+  const odd = (await ask(JPEG, { ai: { ...WINE, vintage: 3024, color: "Blue", producer: 7, body: "Huge" } })).wine;
+  assert.deepEqual([odd.vintage, odd.color, odd.producer, odd.body], [null, null, "", null]);
   const words = (await ask(JPEG, { ai: { ...WINE, producer: "null", grape: "Unknown" } })).wine;
   assert.deepEqual([words.producer, words.grape], ["", null]);
   assert.equal((await ask(JPEG, { ai: { ...WINE, found: false } })).wine, null);

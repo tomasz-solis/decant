@@ -6,6 +6,7 @@ import { checkEnv } from "../scripts/check-env.mjs";
 
 const wine: WineRow = {
   id: 1, wine_name: "Alpha", producer: "Unknown", vintage: 2020, wine_color: "White", region: null, grape: null,
+  smell: null, taste: null, body_style: null,
   saved_at: null, bought_at: "2026-01-01T10:00:00.000001+00:00", tastings: [],
 };
 const tasting = {

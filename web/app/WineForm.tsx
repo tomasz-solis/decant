@@ -6,7 +6,8 @@ import { allWords, type Wine } from "./match.ts";
 import { useTask } from "./useTask.ts";
 
 const COLORS = ["White", "Red", "Rosé", "Orange"] as const;
-const TEXTS = { name: "Name", producer: "Producer", vintage: "Year", region: "Region", grape: "Grape" };
+const TEXTS = { name: "Name", producer: "Producer", vintage: "Year", region: "Region", grape: "Grape", smell: "Smell", taste: "Taste" };
+const BODIES = ["Light", "Medium", "Full"] as const;
 type Field = keyof typeof TEXTS;
 
 const takeFocus = (heading: HTMLElement | null) => heading?.focus();
@@ -20,14 +21,17 @@ export function WineForm(props: { wine: Wine; action: string; onBack: () => void
     vintage: String(wine.vintage ?? ""),
     region: wine.region,
     grape: wine.grape ?? "",
+    smell: wine.smell ?? "",
+    taste: wine.taste ?? "",
   });
   const [color, setColor] = useState(wine.color);
+  const [body, setBody] = useState(wine.body);
   const [wrong, setWrong] = useState<Partial<Record<Field, string>>>({});
   const { busy, error, run } = useTask();
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const [name, producer, year, region, grape] = (Object.keys(TEXTS) as Field[]).map((key) => texts[key].trim());
+    const [name, producer, year, region, grape, smell, taste] = (Object.keys(TEXTS) as Field[]).map((key) => texts[key].trim());
     const now = new Date().getFullYear();
     const found: typeof wrong = {};
     if (!allWords(name!).length) found.name = "Type the wine's name.";
@@ -40,6 +44,7 @@ export function WineForm(props: { wine: Wine; action: string; onBack: () => void
     void run(() =>
       props.onSave({
         name: name!, producer: producer!, vintage: year ? Number(year) : null, color, region: region!, grape: grape || null,
+        smell: smell || null, taste: taste || null, body,
       }),
     );
   }
@@ -80,6 +85,17 @@ export function WineForm(props: { wine: Wine; action: string; onBack: () => void
           {COLORS.map((one) => (
             <label key={one} className="pick swatch" data-wine={one}>
               <input type="radio" name="color" checked={color === one} onChange={() => setColor(one)} />
+              {one}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Body</legend>
+        <div className="tags">
+          {BODIES.map((one) => (
+            <label key={one} className="pick">
+              <input type="radio" name="body" checked={body === one} onChange={() => setBody(one)} />
               {one}
             </label>
           ))}

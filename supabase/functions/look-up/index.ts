@@ -9,6 +9,7 @@ import { Buffer } from "node:buffer";
 
 const MODEL = "gpt-5.4-mini-2026-03-17";
 const COLORS = ["White", "Red", "Rosé", "Orange"];
+const BODIES = ["Light", "Medium", "Full"];
 const MAX_PHOTO = 3_000_000;
 const MAX_NAME = 120;
 
@@ -20,7 +21,12 @@ Set "found" to false when you cannot tell which wine it is, when it is not a win
 - vintage: the year that can be read, otherwise null. Never guess it.
 - region: the appellation the wine is sold under, for example "Rías Baixas". Not the country, and not a smaller area where the vineyard lies.
 - grape: the main grape. A blend has its grapes in order, separated by commas.
-- For anything you do not know about this exact wine, use null.
+- For anything above that you do not know about this exact wine, use null.
+- smell: up to four aromas, for example "Peach, lemon peel and sea salt".
+- taste: a few words on acidity, sweetness, tannin and finish, but not body, for example "Dry and fresh, with a long salty finish".
+- body: how full it feels in the mouth.
+
+Write smell and taste in English, in your own words, without praise. Base smell, taste and body on descriptions of this wine from any year. If you find none, use what its grape, region and winemaking usually give, or null.
 
 Search the web to check the producer, region and grape before you answer.`;
 
@@ -32,7 +38,7 @@ const FORMAT = {
   schema: {
     type: "object",
     additionalProperties: false,
-    required: ["found", "name", "producer", "vintage", "color", "region", "grape"],
+    required: ["found", "name", "producer", "vintage", "color", "region", "grape", "smell", "taste", "body"],
     properties: {
       found: { type: "boolean" },
       name: maybe("string"),
@@ -41,6 +47,9 @@ const FORMAT = {
       color: { type: ["string", "null"], enum: [...COLORS, null] },
       region: maybe("string"),
       grape: maybe("string"),
+      smell: maybe("string"),
+      taste: maybe("string"),
+      body: { type: ["string", "null"], enum: [...BODIES, null] },
     },
   },
 };
@@ -180,6 +189,9 @@ function clean(raw: Record<string, unknown>, typed: string | null) {
     color: COLORS.includes(raw.color as string) ? raw.color : null,
     region: text(raw.region),
     grape: text(raw.grape) || null,
+    smell: text(raw.smell) || null,
+    taste: text(raw.taste) || null,
+    body: BODIES.includes(raw.body as string) ? raw.body : null,
   };
 }
 

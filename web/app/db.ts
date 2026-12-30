@@ -26,13 +26,16 @@ export type WineRow = {
   wine_color: Wine["color"];
   region: string | null;
   grape: string | null;
+  smell: string | null;
+  taste: string | null;
+  body_style: Wine["body"];
   saved_at: string | null;
   bought_at: string | null;
   tastings: TastingRow[];
 };
 
 const COLUMNS =
-  "id, wine_name, producer, vintage, wine_color, region, grape, saved_at, bought_at, " +
+  "id, wine_name, producer, vintage, wine_color, region, grape, smell, taste, body_style, saved_at, bought_at, " +
   "tastings(id, tasted_on, score, liked, tags, comparison, compared_to, created_at)";
 
 const known = (text: string | null) => (text && text !== "Unknown" ? text : "");
@@ -64,6 +67,9 @@ export function toBottles(rows: WineRow[]): Bottle[] {
       color: row.wine_color,
       region: known(row.region),
       grape: known(row.grape) || null,
+      smell: row.smell,
+      taste: row.taste,
+      body: row.body_style,
       rating: toRating(last),
       waits: row.bought_at !== null && (!last || Date.parse(row.bought_at) > Date.parse(last.created_at)),
       saved: row.saved_at !== null,
@@ -113,6 +119,9 @@ const details = (wine: Wine) => ({
   wine_color: wine.color,
   region: wine.region || null,
   grape: wine.grape,
+  smell: wine.smell || null,
+  taste: wine.taste || null,
+  body_style: wine.body ?? null,
 });
 
 /** Corrects a wine for everyone in the cellar. */

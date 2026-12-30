@@ -6,7 +6,7 @@ import { Drawing, Edge } from "../Drawing.tsx";
 import { compared } from "../expect.ts";
 import { bestFirst, lastSimilar, owned, search, toRate } from "../changes.ts";
 import { title, type Bottle } from "../match.ts";
-import { COMPARED, Expected, hyphenated, line, Score } from "../Ratings.tsx";
+import { COMPARED, Expected, hyphenated, line, Notes, Score } from "../Ratings.tsx";
 import { Form } from "../rate/Rate.tsx";
 import { Foot, useCellar } from "../Store.tsx";
 import { useTask } from "../useTask.ts";
@@ -146,6 +146,7 @@ export function Cellar() {
             {/* A bottle that waits shows no guess, so the guess cannot steer your score. */}
             {!owned(bottle) && <Expected wine={bottle} cellar={cellar} />}
             <Details bottle={bottle} cellar={cellar} />
+            <Notes wine={bottle} />
             <div className="tags">
               {bottle.saved && (
                 <button
@@ -273,7 +274,7 @@ function Details({ bottle, cellar }: { bottle: Bottle; cellar: Bottle[] }) {
           {COMPARED[rating.compared.result]} {rating.compared.result === "better" ? "than" : "as"} {title(other)}.
         </p>
       )}
-      {rating?.tags && rating.tags.length > 0 && <p>{rating.tags.join(", ")}</p>}
+      {rating?.tags && rating.tags.length > 0 && <p>What stood out: {rating.tags.join(", ")}</p>}
       <p>{line(bottle.color, bottle.grape)}</p>
     </>
   );

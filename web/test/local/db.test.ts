@@ -91,11 +91,13 @@ test("a name that is taken, and a change the rules block, are both reported", as
 });
 
 test("a member can correct a wine for both, and an outsider cannot", async () => {
-  const fixed: Wine = { ...wine, name: "Brétema Vieja", vintage: 2020, color: "Orange", region: "", grape: null };
+  const fixed: Wine = { ...wine, name: "Brétema Vieja", vintage: 2020, color: "Orange", region: "", grape: null,
+    smell: "Lime", taste: "Dry", body: "Full" };
   const { id, rating } = await find(ana);
   await correct(ben, id, fixed);
   const seen = await find(ana, fixed.name);
   assert.deepEqual([seen.id, seen.vintage, seen.color, seen.region, seen.grape], [id, 2020, "Orange", "", null]);
+  assert.deepEqual([seen.smell, seen.taste, seen.body], ["Lime", "Dry", "Full"]);
   assert.deepEqual(seen.rating, rating);
   await assert.rejects(correct(ana, id, { ...fixed, name: "Alpha" }), Shown);
   await assert.rejects(correct(outsider, id, wine), /not saved/);

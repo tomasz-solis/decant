@@ -5,7 +5,7 @@ import { BLANK, Drawing, Shelf } from "./Drawing.tsx";
 import { owned } from "./changes.ts";
 import { Shown } from "./db.ts";
 import { closest, hadBefore, title, type Bottle, type Wine } from "./match.ts";
-import { Expected, line, Score } from "./Ratings.tsx";
+import { Expected, line, Notes, Score } from "./Ratings.tsx";
 import { SHOP } from "./sample.ts";
 import { Foot, useCellar } from "./Store.tsx";
 import { useTask } from "./useTask.ts";
@@ -141,6 +141,7 @@ export function Check() {
             <br />
             {line(wine.color, wine.region, wine.grape)}
           </p>
+          <Notes wine={wine} />
           {email !== null && !("id" in wine) && !fixed && <p>AI filled this in. Check it against the label.</p>}
           <History wine={wine} cellar={before} />
           {/* A wine from your cellar is corrected on the Cellar screen. */}
@@ -218,8 +219,8 @@ export function Check() {
             if (file) void check({ photo: file });
           }}
         />
-        <span className="touch">Take a photo of the label</span>
-        <span className="mouse">Choose a photo of the label</span>
+        <span className="narrow">Take a photo of the label</span>
+        <span className="roomy">Choose a photo of the label</span>
       </label>
       <form onSubmit={submit} noValidate>
         <label htmlFor="name">Or type the name</label>

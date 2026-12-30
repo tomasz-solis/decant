@@ -80,7 +80,7 @@ To check the site the way Cloudflare serves it, without signing in or publishing
 
 ## Test on a throwaway database
 
-This runs real Postgres and PostgREST on this computer, with `sql/personal_ratings.sql`, made-up people and a pretend OpenAI. It never touches Supabase and costs nothing. It needs two downloads outside the repo:
+This runs real Postgres and PostgREST on this computer, with `sql/personal_ratings.sql` and `sql/tasting_notes.sql`, made-up people and a pretend OpenAI. It never touches Supabase and costs nothing. It needs two downloads outside the repo:
 
 1. `npm install --prefix <folder> embedded-postgres@17.12.0-beta.19`
 2. `postgrest.exe` 16.8 from the [PostgREST releases](https://github.com/PostgREST/postgrest/releases/tag/v16.8). Version 18.0 for Windows lacks a file and does not start.

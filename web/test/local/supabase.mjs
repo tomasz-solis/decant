@@ -1,5 +1,5 @@
 /**
- * A throwaway Supabase on this computer: real Postgres with personal_ratings.sql, real PostgREST, and a
+ * A throwaway Supabase on this computer: real Postgres with the files in sql/, real PostgREST, and a
  * small stand-in for the sign-in server. Run it directly to try the app against it (see README.md).
  *
  * Set EMBEDDED_POSTGRES to a folder with the npm package embedded-postgres, and POSTGREST to the program.
@@ -82,6 +82,7 @@ export async function start() {
   await db.connect();
   await db.query(read("test/before.sql"));
   await db.query(read("personal_ratings.sql"));
+  await db.query(read("tasting_notes.sql"));
 
   // On Windows PostgREST needs libpq.dll, which comes with Postgres.
   const libpq = join(process.env.EMBEDDED_POSTGRES, "node_modules/@embedded-postgres/windows-x64/native/bin");

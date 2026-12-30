@@ -1,6 +1,6 @@
 # Database
 
-Supabase holds one cellar with its members, wines and ratings. The structure is the live one plus [sql/personal_ratings.sql](../sql/personal_ratings.sql).
+Supabase holds one cellar with its members, wines and ratings. The structure is the live one plus [sql/personal_ratings.sql](../sql/personal_ratings.sql) and [sql/tasting_notes.sql](../sql/tasting_notes.sql).
 
 | Table | Holds | Who can change it |
 |---|---|---|
@@ -30,6 +30,16 @@ The update also adds the grape, the comparison, and the saved and bought dates. 
 
 A wine is on your list to rate if it was bought and nobody has rated it since. Every wine you have now counts as bought on the day it was added. A wine that is only saved for later has no bought date, so it stays off the list.
 
+## Add smell, taste and body
+
+Allow 5 minutes. Keep this order, because the new app cannot load the cellar without the new columns.
+
+1. In the SQL editor, run all of [sql/tasting_notes.sql](../sql/tasting_notes.sql).
+2. In Edge Functions, replace the code of `look-up` with [supabase/functions/look-up/index.ts](../supabase/functions/look-up/index.ts) and deploy.
+3. Publish the web app.
+
+A wine you look up after this comes with its smell, taste and body. They say how the wine usually is, in the AI's words. When it finds no description of the wine, it goes by the grape, region and winemaking. You can correct them like any other detail. The expected score does not use them.
+
 ## Set up the AI lookup
 
 Allow 10 minutes, after the steps above. Only the new web app uses it.
@@ -50,7 +60,7 @@ The migration also keeps a full copy of the old table in `private.wines_before_t
 
 ## Test the access rules
 
-The test runs the migration on a throwaway Postgres and tries each action as a guest, an outsider and a member. It needs Node and downloads one package:
+The test runs both migrations on a throwaway Postgres and tries each action as a guest, an outsider and a member. It needs Node and downloads one package:
 
 ```bash
 npm install --prefix /tmp/pg @electric-sql/pglite

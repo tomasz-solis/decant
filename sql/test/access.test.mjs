@@ -1,4 +1,4 @@
-// Runs personal_ratings.sql on a throwaway Postgres and checks who can do what.
+// Runs personal_ratings.sql and tasting_notes.sql on a throwaway Postgres and checks who can do what.
 //
 //   npm install --prefix <folder> @electric-sql/pglite
 //   PGLITE_DIR=<folder> node --test sql/test/access.test.mjs
@@ -12,6 +12,7 @@ const require = createRequire(join(process.env.PGLITE_DIR ?? process.cwd(), "x.j
 const { PGlite } = require("@electric-sql/pglite");
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const MIGRATION = read("../personal_ratings.sql");
+const NOTES = read("../tasting_notes.sql");
 
 const CELLAR = "10000000-0000-0000-0000-000000000000";
 const user = (letter) => `00000000-0000-0000-0000-00000000000${letter}`;
@@ -29,6 +30,9 @@ before(async () => {
   assert.equal((await as(OUTSIDER, "UPDATE wines SET price = 1")).affectedRows, 2);
   await db.exec("ROLLBACK");
   await db.exec(MIGRATION);
+  // Twice, because running it again must be safe.
+  await db.exec(NOTES);
+  await db.exec(NOTES);
 });
 beforeEach(() => db.exec("BEGIN"));
 afterEach(() => db.exec("ROLLBACK"));
@@ -188,6 +192,14 @@ test("saved and bought are shared, and buying again asks for a new rating", asyn
   assert.equal(await waiting(), 0);
   await buyAt("2100-01-01");
   assert.equal(await waiting(), 1);
+});
+
+test("members can describe smell, taste and body, and nobody else can", async () => {
+  const describe = "UPDATE wines SET smell = 'Lime', taste = 'Dry', body_style = 'Light' WHERE id = 1";
+  assert.equal((await as(BEN, describe)).affectedRows, 1);
+  assert.equal((await as(OUTSIDER, describe)).affectedRows, 0);
+  await refused(GUEST, describe);
+  await refused(ANA, "UPDATE wines SET body_style = 'Huge' WHERE id = 1", /check constraint/);
 });
 
 test("bad values are refused, missing values are not", async () => {

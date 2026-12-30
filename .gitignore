@@ -92,4 +92,5 @@ schema_export.json
 data/wine_facts.json
 data/wine_fixes.sql
 data/wine_names.sql
+data/wine_tastes.sql
 data/ai_test*.json
