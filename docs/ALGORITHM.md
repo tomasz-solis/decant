@@ -1,5 +1,7 @@
 # Algorithm: centred cosine and an alignment-led verdict
 
+The app stopped showing this score in December 2026, because it did no better than chance on real ratings. See [NEXT_STEPS.md](NEXT_STEPS.md). The rest of this page describes the engine as it still exists in the code, including screens that are gone.
+
 Two changes to how the palate match score is computed and shown, both made after the original plain-cosine v1.
 
 ## What changed

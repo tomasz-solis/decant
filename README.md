@@ -2,23 +2,25 @@
 
 *Taste, with confidence.*
 
-A household wine app. Photograph a bottle or type its name, and Decant predicts how much you'll like it from the wines you've already rated. Built for two people sharing one cellar, not as multi-tenant SaaS.
+A household wine app. Photograph a bottle or type its name, and Decant fills in the details and tells you if you've had it before. Built for two people sharing one cellar, not as multi-tenant SaaS.
 
 ## What it does
 
 - Add wines: upload a label photo (OpenAI Vision extracts producer, region, vintage and tasting features) or type the name (the model infers a feature profile from what it knows about the wine).
-- Predict palate match: a centred-cosine score against the average flavour profile of the wines you liked. The maths is in [docs/ALGORITHM.md](docs/ALGORITHM.md).
+- One rating together: you agree on a score, and either of you can enter or correct it. Rate a wine again whenever you drink it again. New ratings start blank.
+- Save for later: keep a wine you haven't tasted yet, then rate it from the gallery.
+- No match score for now. It was removed because it did no better than chance on real ratings. [docs/NEXT_STEPS.md](docs/NEXT_STEPS.md) says what has to be true before it returns, and [docs/ALGORITHM.md](docs/ALGORITHM.md) keeps the old maths.
 - Browse the collection: search and filter, with a "you've had this" badge when a new wine matches one already in the cellar.
 - See your palate at a glance: a stats tab with top regions, top wines and your ideal flavour profile per wine colour.
 
 ## Architecture
 
 - Streamlit for the UI.
-- Supabase (PostgreSQL and Auth) for the wine table and household login.
+- Supabase (PostgreSQL, Auth and Storage) for wines, ratings, sign-in and private bottle photos.
 - OpenAI for photo extraction and text inference (Vision and chat completions).
 - No background workers, scheduled tasks or caching beyond Streamlit's built-ins: one Python process per user session.
 
-The household shares one Supabase account. Anonymous visitors can browse the gallery and palate maps but can't add wines or call the OpenAI API.
+Each person has their own Supabase account. The database shows wines, ratings and photos to cellar members only, so a visitor sees just the sign-in prompt. [docs/DATABASE.md](docs/DATABASE.md) covers setup, access rules and tests.
 
 ## Setup
 
@@ -58,10 +60,10 @@ src/decant/
     palate_engine.py            Centred-cosine scoring + verdict assignment.
     schema.py                   Pydantic models for the wine schema.
     supabase_session.py         Auth and client-getter helpers.
-    wines_repo.py               CRUD against the wines table.
+    wines_repo.py               Reads and writes wines and ratings.
     services/
         data_access.py          Normalise wine DataFrames; single source of schema truth.
-        image_storage.py        Local bottle-photo storage.
+        image_storage.py        Private bottle photos in Supabase Storage.
         vision_extract.py       OpenAI Vision call for label extraction.
         wine_match.py           Token-based "have I had this before" matching.
     ui/
@@ -75,7 +77,7 @@ src/decant/
         tab_gallery.py          Tab 4 body.
 tests/                          pytest suite.
 docs/                           Algorithm, security, design system.
-sql/                            Migrations and RLS policies.
+sql/                            Database migration, undo script and access tests.
 ```
 
 ## Status
