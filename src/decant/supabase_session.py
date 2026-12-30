@@ -1,11 +1,9 @@
 """Supabase client wiring for the household-account model.
 
-Phase 2 simplification: there is one Supabase Auth user per household.
-Users either sign in interactively from the UI or browse anonymously.
-The previous `credential_map` keyed by Streamlit username is gone.
+Each person has their own Supabase Auth account. The database shows the
+cellar to its members only, so nothing loads before sign-in.
 
 Public API:
-    - get_anon_supabase()    Read-only client; safe to call without auth.
     - sign_in(email, pwd)    Authenticate and cache the session client.
     - sign_out()             Clear the session and cached client.
     - get_supabase_client()  Return the authed client if logged in, else
@@ -28,7 +26,6 @@ from supabase import Client, create_client
 _SESSION_CLIENT_KEY = "_supabase_session_client"
 _SESSION_USER_KEY = "_supabase_session_user"
 _SESSION_EXPIRES_AT_KEY = "_supabase_session_expires_at"
-_ANON_CLIENT_KEY = "_supabase_anon_client"
 
 
 def _normalize_secret(raw: object, name: str) -> str:
@@ -51,20 +48,6 @@ def _new_client() -> Client:
     url = _normalize_secret(st.secrets["SUPABASE_URL"], "SUPABASE_URL")
     key = _normalize_secret(st.secrets["SUPABASE_KEY"], "SUPABASE_KEY")
     return create_client(url, key)
-
-
-def get_anon_supabase() -> Client:
-    """Return a read-only client backed by the anon key.
-
-    Suitable for guest browsing. RLS on the `wines` table must allow
-    `SELECT` for the anonymous role to make this useful.
-    """
-    cached = st.session_state.get(_ANON_CLIENT_KEY)
-    if cached is not None:
-        return cached
-    client = _new_client()
-    st.session_state[_ANON_CLIENT_KEY] = client
-    return client
 
 
 def _session_expired() -> bool:
@@ -174,8 +157,7 @@ def sign_out() -> None:
 def get_supabase_client() -> Client:
     """Return the authenticated client. Raises if not logged in or expired.
 
-    Use this where a write or RLS-protected read is required. For
-    guest-safe reads, call `get_anon_supabase()` directly.
+    Every read and write needs it: the database shows guests nothing.
     """
     if not is_authenticated():
         # is_authenticated() already cleared expired state, so the

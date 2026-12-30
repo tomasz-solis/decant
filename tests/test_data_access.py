@@ -79,10 +79,16 @@ class TestNormalize:
         result = normalize(df)
         assert result.iloc[0]["acidity"] == DEFAULTS["acidity"]
 
-    def test_bool_nan_becomes_false(self):
-        df = pd.DataFrame([{"wine_name": "X", "liked": None}])
-        result = normalize(df)
-        assert result.iloc[0]["liked"] is False or result.iloc[0]["liked"] == False  # noqa: E712
+    def test_flag_nan_becomes_false(self):
+        df = pd.DataFrame([{"wine_name": "X", "is_natural": None}])
+        assert not normalize(df).iloc[0]["is_natural"]
+
+    def test_unrated_wine_stays_unrated(self):
+        """A wine saved for later is not a dislike and has no score of 0."""
+        df = pd.DataFrame([{"wine_name": "X", "score": None, "liked": None}])
+        result = normalize(df).iloc[0]
+        assert result["liked"] is None
+        assert pd.isna(result["score"])
 
     def test_rangeindex_columns_returns_empty(self):
         """Frames built from list rows have integer column indices."""

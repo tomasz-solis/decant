@@ -10,11 +10,6 @@ called from inside `with tab1:` in `app.py`. The predictor and the
 OpenAI client are passed in rather than re-instantiated here because
 both are cached at the app level (`@st.cache_resource`).
 
-The Supabase write client and the cache-clear function are imported
-lazily inside the submit handler - same pattern as `tab_palate_maps`.
-This keeps the module's import graph minimal and avoids circular
-imports back into `app.py`.
-
 This module is large and the original code paths are preserved
 verbatim from `app.py`. A follow-up pass could decompose the
 `else` branch into smaller functions (input-mode dispatch, review
@@ -24,19 +19,75 @@ the diff a pure extraction.
 
 from __future__ import annotations
 
+import hashlib
+import html
 import io
+import logging
+import uuid
+from typing import Any, Optional
 
 import pandas as pd
 import streamlit as st
 
-from decant.services.image_storage import save_wine_image
+from decant.error_handling import LLMError
+from decant.services.image_storage import save_wine_photo
 from decant.services.text_infer import infer_features_from_text
 from decant.services.vision_extract import extract_complete_wine_data
 from decant.services.wine_match import find_prior_tasting
 from decant.supabase_session import get_user_supabase
 from decant.ui.editorial import render_feature_profile
-from decant.ui.helpers import should_display_vintage
-from decant.wines_repo import repo_add_wine
+from decant.ui.helpers import LIKED_CHOICES, rating_error, should_display_vintage
+from decant.wines_repo import repo_save_wine
+
+logger = logging.getLogger(__name__)
+
+
+# Everything the form remembers about the wine being entered. Cleared as one
+# unit, so nothing from one bottle can reach the next.
+_ENTRY_KEYS = (
+    "wine_data",
+    "entry_id",
+    "last_upload",
+    "uploaded_photo_bytes",
+    "failed_photo",
+)
+_UPLOADER_RUN_KEY = "photo_uploader_run"
+
+
+def _clear_entry() -> None:
+    """Forget the wine being entered, including its photo."""
+    for key in _ENTRY_KEYS:
+        st.session_state.pop(key, None)
+
+
+def _start_entry(
+    wine_data: dict[str, Any],
+    photo_bytes: Optional[bytes] = None,
+) -> None:
+    """Replace the current entry with a newly extracted wine.
+
+    `entry_id` goes into the rating widget keys, so each wine starts with
+    blank inputs instead of the previous wine's rating.
+    """
+    _clear_entry()
+    st.session_state["wine_data"] = wine_data
+    st.session_state["entry_id"] = uuid.uuid4().hex
+    if photo_bytes is not None:
+        st.session_state["last_upload"] = _photo_id(photo_bytes)
+        st.session_state["uploaded_photo_bytes"] = photo_bytes
+
+
+def _photo_id(photo_bytes: bytes) -> str:
+    """Identify a photo by content. Phones reuse names such as image.jpg."""
+    return hashlib.sha256(photo_bytes).hexdigest()
+
+
+def _photo_needs_reading(photo_bytes: bytes) -> bool:
+    """True unless the current entry was extracted from this exact photo."""
+    return (
+        "wine_data" not in st.session_state
+        or st.session_state.get("last_upload") != _photo_id(photo_bytes)
+    )
 
 
 def _render_prior_tasting_badge(prior) -> None:
@@ -60,18 +111,30 @@ def _render_prior_tasting_badge(prior) -> None:
 
     pieces = [p for p in [score_part, liked_part] if p]
     rating_text = " · ".join(pieces)
+    unrated = prior.score is None and prior.liked is None
 
     if prior.match_kind == "exact":
         # Same wine, same vintage: strong recognition.
         bg = "var(--olive-soft)"
         border = "var(--olive)"
-        leading = "You've had this"
+        leading = (
+            "This is in your cellar" if unrated else "You've had this"
+        )
     else:
         # Same wine, different vintage: softer recognition.
         bg = "var(--terracotta-soft)"
         border = "var(--terracotta)"
-        vintage_str = str(prior.vintage) if prior.vintage else "another vintage"
-        leading = f"You've had the {vintage_str} vintage of this wine"
+        if unrated:
+            leading = (
+                f"The {prior.vintage} vintage is in your cellar"
+                if prior.vintage
+                else "This wine is in your cellar"
+            )
+        elif prior.vintage:
+            leading = f"You've had the {prior.vintage} vintage of this wine"
+        else:
+            leading = "You've had this wine"
+    detail = "you haven't rated it yet" if unrated else rating_text
 
     st.markdown(
         f"""<div style="
@@ -83,7 +146,7 @@ def _render_prior_tasting_badge(prior) -> None:
             font-size: 14px;
             color: var(--text-primary);
         ">
-            <strong>{leading}</strong> - {rating_text}
+            <strong>{leading}</strong> - {detail}
         </div>""",
         unsafe_allow_html=True,
     )
@@ -159,10 +222,19 @@ def render(
             )
 
             if wine_name_input and st.button("CHECK THIS WINE", type="primary", width="stretch"):
+                # Drop the previous wine first, so a failed lookup can't leave
+                # its details on screen under the new name.
+                _clear_entry()
                 with st.spinner("AI is extracting wine details from name..."):
                     # predictor was loaded at app boot and passed in.
-                    if predictor:
+                    try:
                         extraction = predictor.extract_wine_data(wine_name_input)
+                    except LLMError:
+                        # Already logged by the predictor.
+                        extraction = None
+                        st.error("Couldn't look up this wine. Wait a minute, then try again.")
+
+                    if extraction is not None:
 
                         # Convert to dict
                         wine_data = {
@@ -170,9 +242,8 @@ def render(
                             'producer': extraction.producer,
                             'vintage': extraction.vintage,
                             'notes': extraction.notes,
-                            'score': float(extraction.score),
                             'liked': None,  # User will set
-                            'price': 0.0,  # User will set
+                            'price': None,  # User will set
                             # WINE ORIGIN (AI-extracted)
                             'country': extraction.country,
                             'region': extraction.region,
@@ -212,7 +283,7 @@ def render(
                             if inferred is not None:
                                 wine_data.update(inferred)
 
-                        st.session_state['wine_data'] = wine_data
+                        _start_entry(wine_data)
                         st.success("Wine data extracted.")
                         st.rerun()
 
@@ -226,28 +297,40 @@ def render(
                 type=["jpg", "jpeg", "png"],
                 help="On mobile: opens camera automatically. On desktop: upload from files.",
                 label_visibility="visible",
-                accept_multiple_files=False
+                accept_multiple_files=False,
+                # A new key empties the uploader after a save.
+                key=f"photo_{st.session_state.get(_UPLOADER_RUN_KEY, 0)}",
             )
 
             if uploaded_file:
                 # Show image preview
                 st.image(uploaded_file, caption="Wine Bottle", width="stretch")
 
-                # Auto-extract ALL data when photo is uploaded
-                if 'wine_data' not in st.session_state or st.session_state.get('last_upload') != uploaded_file.name:
+                photo_bytes = uploaded_file.getvalue()
+                # Reading costs money and Streamlit reruns this on every click,
+                # so a photo that failed waits for the person to ask again.
+                failed_before = st.session_state.get("failed_photo") == _photo_id(photo_bytes)
+                if failed_before:
+                    st.error(
+                        "Couldn't read this photo. Try again, use another photo, "
+                        "or type the wine's name."
+                    )
+                if _photo_needs_reading(photo_bytes) and (
+                    not failed_before
+                    or st.button("TRY AGAIN", type="primary", width="stretch")
+                ):
+                    # Drop the previous wine first, so a failed read can't
+                    # leave its details under this photo.
+                    _clear_entry()
                     with st.spinner("AI is analyzing your wine and extracting details..."):
                         uploaded_file.seek(0)
-                        wine_data = extract_complete_wine_data(uploaded_file, history_df, client)
+                        wine_data = extract_complete_wine_data(uploaded_file, client)
 
                         if wine_data:
-                            st.session_state['wine_data'] = wine_data
-                            st.session_state['last_upload'] = uploaded_file.name
-                            # Store raw file bytes so we can save the photo later
-                            uploaded_file.seek(0)
-                            st.session_state['uploaded_photo_bytes'] = uploaded_file.read()
-                            st.session_state['uploaded_photo_name'] = uploaded_file.name
-                            st.success("Wine analyzed. All fields extracted automatically.")
-                            st.rerun()
+                            _start_entry(wine_data, photo_bytes)
+                        else:
+                            st.session_state["failed_photo"] = _photo_id(photo_bytes)
+                        st.rerun()
 
         # Show extracted data if available
         if 'wine_data' in st.session_state:
@@ -286,7 +369,7 @@ def render(
                     f"<div style='font-family: var(--font-body); "
                     f"font-size: 1.05rem; font-weight: 600; "
                     f"color: var(--text-secondary); margin: 4px 0 16px 0;'>"
-                    f"{location_text}</div>",
+                    f"{html.escape(location_text)}</div>",
                     unsafe_allow_html=True,
                 )
 
@@ -300,231 +383,100 @@ def render(
             style_type = "Sparkling" if is_sparkling else "Still"
             style_full = f"{sweetness} {style_type}"
 
-            # Palate match verdict: keep it above the details.
-            if history_df is not None and len(history_df) > 0:
-                # Reuse the predictor passed by the caller (cached at app
-                # level) and point it at the latest history.
-                predictor.refresh_context(history_df)
+            # A past tasting is the one thing here we know to be true. No match
+            # score is shown: on real ratings it did no better than chance.
+            # See docs/NEXT_STEPS.md.
+            prior = find_prior_tasting(
+                candidate_name=wine_data.get('wine_name', ''),
+                candidate_producer=wine_data.get('producer'),
+                candidate_vintage=wine_data.get('vintage'),
+                history_df=history_df,
+            )
+            if prior is not None:
+                _render_prior_tasting_badge(prior)
 
-                # Read the (already-frozen) flavour features from the
-                # stored wine record. Inference happened ONCE at
-                # extraction time (see the text-entry path and
-                # services/text_infer). The display path must never call
-                # the LLM - that was the source of the unstable score,
-                # because reruns re-inferred and the LLM isn't truly
-                # deterministic.
-                wine_features_dict = {
-                    'acidity': wine_data.get('acidity', 0),
-                    'minerality': wine_data.get('minerality', 0),
-                    'fruitiness': wine_data.get('fruitiness', 0),
-                    'tannin': wine_data.get('tannin', 0),
-                    'body': wine_data.get('body', 0)
-                }
+            st.markdown("---")
 
-                # If features are still all zero, inference failed at
-                # extraction time (LLM unavailable, etc). Don't retry
-                # here - show a manual-entry prompt and skip scoring.
-                if all((v or 0) == 0 for v in wine_features_dict.values()):
-                    st.info(
-                        "No flavour profile available for this wine. Enter "
-                        "the characteristics manually below to see a palate match."
-                    )
-                    wine_features_dict = None
+            # Clean professional presentation: two-column layout.
+            st.markdown("### Wine Profile")
 
-                # Palate engine: single source of truth.
-                # display_match_score is what shows in the hero card. As of
-                # the 2026-05 display fix, this is the *flavor alignment*
-                # number (palate_match), not the multiplied likelihood.
-                palate_score = None
-                display_match_score = None
+            eval_col1, eval_col2 = st.columns(2)
 
-                if wine_features_dict is not None:
-                    palate_score = predictor.calculate_palate_score(
-                        wine_features_dict,
-                        wine_color
-                    )
-                    # Headline = flavor alignment. The old likelihood_score
-                    # (palate_match * confidence) is still on PalateScore
-                    # for anyone who wants it, but the user-facing number
-                    # is the alignment.
-                    display_match_score = palate_score.palate_match
-
-                # Prior tasting badge appears above the hero card
-                # if the user has had this wine (or a different vintage
-                # of it) before. Token-based matching with producer as
-                # the gate; see decant.services.wine_match.
-                prior = find_prior_tasting(
-                    candidate_name=wine_data.get('wine_name', ''),
-                    candidate_producer=wine_data.get('producer'),
-                    candidate_vintage=wine_data.get('vintage'),
-                    history_df=history_df,
-                )
-                if prior is not None:
-                    _render_prior_tasting_badge(prior)
-
-                # Hero card: palate recommendation score.
-                # CHECK: Display score only if it exists AND is calculated (not None, not just initialized)
-                if display_match_score is not None and palate_score is not None:
-                    # DISPLAY: Show the actual calculated score (even if 0, it's a real calculation)
-                    # MOBILE-OPTIMIZED: Larger text, clearer verdict for in-shop quick glance
-                    st.markdown(f"""
-<div style="text-align: center; padding: 32px 24px; margin: 20px 0; position: relative;">
-    <p style="color: var(--text-secondary); margin: 0 0 12px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0; font-weight: 600; font-family: var(--font-body);">
-        Palate Recommendation Score
-    </p>
-    <div style="font-size: 4.75rem; margin: 0; font-family: var(--font-display); font-weight: 700; line-height: 1; color: var(--text-primary);">
-        {display_match_score:.1f}%
-    </div>
-    <p style="color: var(--text-primary); margin: 12px 0 0 0; font-size: 1.125rem; font-weight: 600; font-family: var(--font-body);">{palate_score.verdict}</p>
-</div>
-""", unsafe_allow_html=True)
-
-                    # Breakdown panel: alignment + confidence as two
-                    # separate facts. No "x = y" formula - that's the
-                    # framing that made users read low-confidence scores
-                    # as a regression. Confidence is shown so the user
-                    # can read both numbers but isn't asked to multiply
-                    # them mentally.
-                    n_samples = palate_score.n_samples
-
-                    wines_to_95 = max(0, 10 - n_samples)
-                    tip_html = (
-                        f' Add <strong style="color: var(--text-primary);">{wines_to_95} more</strong> '
-                        f"to reach a more reliable match."
-                        if wines_to_95 > 0
-                        else ""
-                    )
-
-                    # Single-line readout. The earlier version had a
-                    # pointless "the headline number is how closely…"
-                    # explanation and a separate confidence line. Merged
-                    # to one line: the concrete basis (rated-wine count)
-                    # plus the nudge. No "confidence" wording - it was
-                    # referenced in the nudge while removed everywhere
-                    # else, which was inconsistent.
-                    st.markdown(f"""<div style="background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius-card); padding: 1rem 1.5rem; margin: 1.5rem 0;">
-<p style="color: var(--text-secondary); font-size: 13px; margin: 0; line-height: 1.6;">Based on <strong style="color: var(--text-primary);">{n_samples} rated wine(s)</strong>.{tip_html}</p>
-</div>""", unsafe_allow_html=True)
+            # LEFT COLUMN: Style, Origin, Vintage
+            with eval_col1:
+                st.markdown("Style & Origin")
+                # Vertical bulleted list format - clean hierarchy
+                st.markdown(f"- Type: {wine_color}")
+                st.markdown(f"- Style: {style_full}")
+                # Show Appellation with region hierarchy
+                if region != 'Unknown' and country != 'Unknown':
+                    st.markdown(f"- Appellation: {region} ({country})")
+                elif region != 'Unknown':
+                    st.markdown(f"- Appellation: {region}")
+                elif country != 'Unknown':
+                    st.markdown(f"- Origin: {country}")
+                if should_display_vintage(wine_data.get('vintage')):
+                    st.markdown(f"- Vintage: {int(wine_data.get('vintage'))}")
                 else:
-                    # LOADING STATE: Show "Calculating..." text instead of 0%
-                    st.markdown("""
-<div style="text-align: center; padding: 40px 30px; margin: 24px 0;">
-    <p style="color: var(--text-secondary); margin: 0 0 16px 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0; font-weight: 600; font-family: var(--font-body);">Palate Recommendation Score</p>
-    <div style="font-size: 3rem; margin: 16px 0; font-family: var(--font-display); font-weight: 700; color: var(--text-primary);">
-        Calculating...
-    </div>
-    <p style="color: var(--text-secondary); margin: 16px 0 0 0; font-size: 14px; font-family: var(--font-body);">Analysing your palate profile</p>
-</div>
-""", unsafe_allow_html=True)
+                    st.markdown("- Vintage: not given. You can add it later in the Wine Gallery")
+                if wine_data.get('producer'):
+                    st.markdown(f"- Producer: {wine_data.get('producer')}")
 
-                # Add visual separator
-                st.markdown("---")
+            # RIGHT COLUMN: Tasting Notes
+            with eval_col2:
+                st.markdown("Tasting Notes")
+                notes = wine_data.get('notes', 'No tasting notes available')
 
-                # Clean professional presentation: two-column layout.
-                st.markdown("### Wine Profile")
+                # Display full notes with natural wrapping (no truncation).
+                # No markdown emphasis wrapper. The CSS baseline keeps
+                # all text upright, but plain markdown also makes the
+                # intent explicit at the call site.
+                st.markdown(notes)
 
-                eval_col1, eval_col2 = st.columns(2)
+            st.markdown("---")
 
-                # LEFT COLUMN: Style, Origin, Vintage
-                with eval_col1:
-                    st.markdown("Style & Origin")
-                    # Vertical bulleted list format - clean hierarchy
-                    st.markdown(f"- Type: {wine_color}")
-                    st.markdown(f"- Style: {style_full}")
-                    # Show Appellation with region hierarchy
-                    if region != 'Unknown' and country != 'Unknown':
-                        st.markdown(f"- Appellation: {region} ({country})")
-                    elif region != 'Unknown':
-                        st.markdown(f"- Appellation: {region}")
-                    elif country != 'Unknown':
-                        st.markdown(f"- Origin: {country}")
-                    if should_display_vintage(wine_data.get('vintage')):
-                        st.markdown(f"- Vintage: {int(wine_data.get('vintage'))}")
-                    if wine_data.get('producer'):
-                        st.markdown(f"- Producer: {wine_data.get('producer')}")
+            # The rating starts blank on purpose. A pre-filled one gets saved
+            # untouched, and then the app learns its own guess.
+            st.markdown("### Rate it or save it for later")
+            st.caption(
+                "Tasted it? Add your score and choose Yes or No. "
+                "Not yet? Leave both as they are."
+            )
+            entry_id = st.session_state.get("entry_id", "")
 
-                # RIGHT COLUMN: Tasting Notes & Verdict
-                with eval_col2:
-                    st.markdown("Tasting Notes & Verdict")
-                    notes = wine_data.get('notes', 'No tasting notes available')
-
-                    # Display full notes with natural wrapping (no truncation).
-                    # No markdown emphasis wrapper. The CSS baseline keeps
-                    # all text upright, but plain markdown also makes the
-                    # intent explicit at the call site.
-                    st.markdown(notes)
-
-                    # Why you'll like it - copy adapts to the alignment
-                    # score (the new headline). Thresholds mirror the
-                    # engine's STRONG_ALIGNMENT (70) and EXPLORE_ALIGNMENT (55).
-                    st.markdown("")  # spacing
-                    if display_match_score is not None:
-                        if display_match_score >= 70:
-                            why_like = (
-                                f"Why you'll like it: This matches your "
-                                f"preferred {wine_color.lower()} style closely."
-                            )
-                        elif display_match_score >= 55:
-                            why_like = (
-                                "Why try it: Reasonable compatibility "
-                                "with your palate, worth exploring."
-                            )
-                        else:
-                            why_like = (
-                                f"Different: This is a departure from your "
-                                f"usual {wine_color.lower()} wines."
-                            )
-                        st.markdown(why_like)
-
-                st.markdown("---")
-            else:
-                st.info("Add wines to your collection to see palate match predictions")
-                st.markdown("---")
-
-            # 95% PRE-POPULATED "STORE MODE" UI
-            st.markdown("### Store Mode - Quick Log")
-            st.caption("AI extracted everything. Only 3 inputs needed from you.")
-
-            # OPTIMIZED FORM: 3 inputs in one clean row [Score, Price, Like-Toggle]
             col1, col2, col3 = st.columns([2, 1, 1])
 
             with col1:
-                # Score (slider for quick input)
-                score_input = st.slider(
-                    "Your Score",
+                score_input = st.number_input(
+                    "Your score (1 to 10)",
                     min_value=1.0,
                     max_value=10.0,
-                    value=float(wine_data.get('score', 7.5)),
+                    value=None,
                     step=0.5,
-                    help="How would you rate this wine?"
+                    format="%.1f",
+                    placeholder="Not rated",
+                    key=f"add_score_{entry_id}",
                 )
 
             with col2:
-                # Price - moved from Technical Details for better UX
+                liked_input = LIKED_CHOICES[
+                    st.radio(
+                        "Did you like it?",
+                        list(LIKED_CHOICES),
+                        horizontal=True,
+                        key=f"add_liked_{entry_id}",
+                    )
+                ]
+
+            with col3:
                 price_input = st.number_input(
                     "Price (€)",
                     min_value=0.0,
-                    value=float(wine_data.get('price', 0.0)),
+                    value=None,
+                    placeholder="Not given",
                     step=0.50,
-                    help="Retail price in EUR"
-                )
-
-            with col3:
-                # Liked toggle: smart default based on alignment.
-                # 55 mirrors the engine's EXPLORE_ALIGNMENT - solidly
-                # positive alignment territory. Conservative on
-                # purpose: better to default to "not yet liked" and
-                # have the user opt in than oversell.
-                if display_match_score is not None:
-                    liked_default = display_match_score >= 55
-                else:
-                    # Fallback for truly empty history: neutral default
-                    liked_default = (score_input >= 7.0)
-
-                liked_input = st.toggle(
-                    "Did You Like It?",
-                    value=liked_default,
-                    help="Would you buy this again?"
+                    help="Retail price in EUR",
+                    key=f"add_price_{entry_id}",
                 )
 
             # Advanced details in expander (AI-extracted technical data)
@@ -563,13 +515,20 @@ def render(
             if is_guest:
                 st.warning("Log in to save wines to your collection")
 
-            if st.button("SAVE TO MY COLLECTION", type="primary", width="stretch", disabled=is_guest):
+            save_for_later = score_input is None and liked_input is None
+            if st.button(
+                "SAVE FOR LATER" if save_for_later else "SAVE TO MY COLLECTION",
+                type="primary",
+                width="stretch",
+                disabled=is_guest,
+                key="save_wine",
+            ):
                 # Validate and update user inputs
                 try:
                     # Type validation with high-dimensional attributes
-                    wine_data['score'] = float(score_input)
-                    wine_data['liked'] = bool(liked_input)  # Ensure boolean
-                    wine_data['price'] = float(price_input)  # Price is now always in Quick Log
+                    wine_data['score'] = score_input
+                    wine_data['liked'] = liked_input
+                    wine_data['price'] = price_input
 
                     # Input validation - catch invalid data early
                     validation_errors = []
@@ -577,11 +536,9 @@ def render(
                     if not wine_data.get('wine_name') or wine_data['wine_name'].strip() == '':
                         validation_errors.append("Wine name is required")
 
-                    if wine_data['score'] < 1 or wine_data['score'] > 10:
-                        validation_errors.append(f"Score must be 1-10 (got {wine_data['score']})")
-
-                    if wine_data['price'] < 0:
-                        validation_errors.append(f"Price cannot be negative (got {wine_data['price']})")
+                    error = rating_error(score_input, liked_input)
+                    if error:
+                        validation_errors.append(error)
 
                     # Validate flavor features (must be 1-10)
                     for feature in ['acidity', 'minerality', 'fruitiness', 'tannin', 'body']:
@@ -606,8 +563,6 @@ def render(
                         'producer': wine_data['producer'],
                         'vintage': wine_data['vintage'],
                         'notes': wine_data['notes'],
-                        'score': wine_data['score'],
-                        'liked': wine_data['liked'],
                         'price': wine_data['price'],
                         # WINE ORIGIN
                         'country': wine_data.get('country', 'Unknown'),
@@ -625,36 +580,41 @@ def render(
                         'body': wine_data['body']
                     }
 
-                    try:
-                        with st.spinner("Saving wine to Supabase..."):
-                            repo_add_wine(get_user_supabase(), row_data)
-                        st.success("Wine saved to Supabase.")
-                    except Exception as supabase_error:
-                        st.error(f"Supabase error while saving wine: {supabase_error}")
-                        st.stop()
+                    sb = get_user_supabase()
+                    with st.spinner("Saving..."):
+                        saved, is_new = repo_save_wine(
+                            sb, row_data, score_input, liked_input
+                        )
 
-                    # Save uploaded photo if available
                     photo_bytes = st.session_state.get('uploaded_photo_bytes')
-                    photo_name = st.session_state.get('uploaded_photo_name')
-                    if photo_bytes and wine_data.get('wine_name'):
-                        photo_file = io.BytesIO(photo_bytes)
-                        photo_file.name = photo_name or "photo.jpg"
-                        saved_path = save_wine_image(photo_file, wine_data['wine_name'])
-                        if saved_path:
-                            st.info("Photo saved.")
+                    if photo_bytes and not saved.get("photo_path"):
+                        try:
+                            save_wine_photo(sb, saved["id"], io.BytesIO(photo_bytes))
+                        except Exception as photo_error:
+                            logger.error("Saving a photo failed: %s", photo_error)
+                            st.warning(
+                                "The wine is saved, but its photo isn't. "
+                                "Add the photo from the Wine Gallery."
+                            )
 
-                    # Invalidate the load_wine_data cache so the next
-                    # read sees the write. Imported lazily to avoid a
-                    # circular import on app.py.
-                    from app import clear_wine_data_cache
-                    clear_wine_data_cache()
+                    name = wine_data['wine_name']
+                    if save_for_later and is_new:
+                        st.success(
+                            f"Saved {name} for later. After you taste it, "
+                            "find it in the Wine Gallery under To rate."
+                        )
+                    elif save_for_later:
+                        st.info(f"{name} is already in your cellar.")
+                    elif is_new:
+                        st.success(f"Saved {name} to your collection.")
+                        st.balloons()
+                    else:
+                        st.success(f"{name} was already in your cellar. Added your new rating.")
 
-                    st.success(f"Saved {wine_data['wine_name']} to your collection.")
-                    st.balloons()
-
-                    # Clear session state to start fresh
-                    for key in ['wine_data', 'last_upload', 'uploaded_photo_bytes', 'uploaded_photo_name']:
-                        st.session_state.pop(key, None)
+                    _clear_entry()
+                    st.session_state[_UPLOADER_RUN_KEY] = (
+                        st.session_state.get(_UPLOADER_RUN_KEY, 0) + 1
+                    )
 
                     st.info("Ready for next wine. Add another above.")
 
@@ -662,8 +622,8 @@ def render(
                     st.error(f"Validation error: {str(e)}")
                     st.info("Please check that price is a valid number and liked is true/false")
                 except Exception as e:
-                    st.error(f"Error saving: {str(e)}")
-                    st.info("Check Supabase configuration and RLS permissions")
+                    logger.error("Saving a wine failed: %s", e)
+                    st.error("Couldn't save this. Your entry is still here, so try again.")
 
             else:
                 # No data extracted yet

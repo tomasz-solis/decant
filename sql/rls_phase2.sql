@@ -1,3 +1,6 @@
+-- REPLACED by personal_ratings.sql. Do not run this again: it would let guests
+-- and any signed-in account back into the cellar.
+--
 -- Decant - RLS policies for the wines table (Phase 2)
 --
 -- Model: one shared household cellar identified by CELLAR_ID.

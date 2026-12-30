@@ -143,7 +143,8 @@ def _render_download_button(history_df: pd.DataFrame) -> None:
         st.info("No history data yet. Add wines first!")
         return
 
-    csv_data = history_df.to_csv(index=False)
+    internal = ["tasting_id", "photo_path"]
+    csv_data = history_df.drop(columns=internal, errors="ignore").to_csv(index=False)
     st.download_button(
         label="Download My Collection (CSV)",
         data=csv_data,
@@ -162,7 +163,7 @@ def _render_restore_form(history_df: pd.DataFrame) -> None:
     uploaded_file = st.file_uploader(
         "Restore from Backup",
         type=["csv"],
-        help="Upload a previously downloaded CSV to restore your collection",
+        help="Adds wines that are missing. Their ratings are saved as yours.",
         key="restore_history",
     )
 
@@ -228,21 +229,22 @@ def _import_new_wines(new_wines: pd.DataFrame) -> None:
     this module's import graph small - they're only used here.
     """
     from decant.supabase_session import get_user_supabase
-    from decant.wines_repo import repo_add_wine
+    from decant.wines_repo import repo_rate_wine, repo_save_wine
 
     sb = get_user_supabase()
     imported = 0
     for _, row in new_wines.iterrows():
         try:
             row_data = row.dropna().to_dict()
-            repo_add_wine(sb, row_data)
-            imported += 1
+            score, liked = row_data.get("score"), row_data.get("liked")
+            wine, is_new = repo_save_wine(sb, row_data)
+            # The uploader keeps its file, so this runs again on every click.
+            # Rating only new wines stops the same rating piling up.
+            if is_new:
+                imported += 1
+                if score is not None and liked is not None:
+                    repo_rate_wine(sb, wine["id"], float(score), bool(liked))
         except Exception as row_err:
             st.warning(f"Skipped {row.get('wine_name', '?')}: {row_err}")
 
     st.success(f"Imported {imported} new wines.")
-
-    # Invalidate the load_wine_data cache so the next read sees the
-    # writes. Imported lazily for the same reason as above.
-    from app import clear_wine_data_cache
-    clear_wine_data_cache()

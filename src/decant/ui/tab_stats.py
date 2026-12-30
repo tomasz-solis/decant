@@ -61,16 +61,17 @@ def render(history_df: pd.DataFrame, debug_mode: bool = False) -> None:
     # Headline metrics (Liked / Disliked / Total).
     total_wines = len(df)
     has_liked_col = 'liked' in df.columns
-    liked_wines = int(df['liked'].sum()) if has_liked_col else 0
-    disliked_wines = max(total_wines - liked_wines, 0)
+    liked_wines = int(df['liked'].eq(True).sum()) if has_liked_col else 0
+    disliked_wines = int(df['liked'].eq(False).sum()) if has_liked_col else 0
+    rated_wines = liked_wines + disliked_wines
     liked_df = df[df['liked'].eq(True)] if has_liked_col else df.iloc[0:0].copy()
 
-    like_share = f"{liked_wines / total_wines:.0%} of visible wines" if total_wines else "no visible wines"
+    like_share = f"{liked_wines / rated_wines:.0%} of rated wines" if rated_wines else "none rated yet"
     render_stat_grid(
         (
             ("Liked", f"{liked_wines:,}", like_share),
             ("Not liked", f"{disliked_wines:,}", "kept for context"),
-            ("Visible", f"{total_wines:,}", "after filters"),
+            ("Visible", f"{total_wines:,}", f"{total_wines - rated_wines:,} to rate"),
         ),
         class_name="editorial-stat-grid",
     )

@@ -12,6 +12,7 @@ the layer that owns them. Anyone reading wine data goes through
 
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 from supabase import Client
 
@@ -43,10 +44,14 @@ EXPECTED_COLUMNS = [
     "fruitiness",
     "tannin",
     "body",
+    # The signed-in person's current rating, 0 if none.
+    "tasting_id",
+    "photo_path",
 ]
 
 NUMERIC_COLUMNS = [
     "id",
+    "tasting_id",
     "acidity",
     "minerality",
     "fruitiness",
@@ -57,7 +62,7 @@ NUMERIC_COLUMNS = [
     "vintage",
 ]
 
-BOOL_COLUMNS = ["liked", "is_sparkling", "is_natural"]
+BOOL_COLUMNS = ["is_sparkling", "is_natural"]
 
 TEXT_COLUMNS = [
     "wine_name",
@@ -75,8 +80,9 @@ DEFAULTS = {
     "producer": "Unknown",
     "vintage": 0.0,
     "notes": "",
-    "score": 0.0,
-    "liked": False,
+    # A wine saved for later has no rating. That is not a 0 or a dislike.
+    "score": np.nan,
+    "liked": None,
     "price": 0.0,
     "country": "Unknown",
     "region": "Unknown",
@@ -89,6 +95,8 @@ DEFAULTS = {
     "fruitiness": 0.0,
     "tannin": 0.0,
     "body": 0.0,
+    "tasting_id": 0,
+    "photo_path": None,
 }
 
 
@@ -99,7 +107,8 @@ def normalize(df: Optional[pd.DataFrame]) -> pd.DataFrame:
     from list rows with RangeIndex columns). Missing columns are filled
     with sensible defaults from `DEFAULTS`. Numeric columns are coerced
     via pd.to_numeric with `errors="coerce"` and NaNs replaced by the
-    default. Bool and text columns get analogous treatment.
+    default. Bool and text columns get analogous treatment. An unrated wine
+    keeps a NaN `score` and a None `liked`.
 
     Prices are in EUR. The column is named `price` (currency-agnostic);
     the EUR convention is documented in the app, not encoded in the
@@ -128,6 +137,7 @@ def normalize(df: Optional[pd.DataFrame]) -> pd.DataFrame:
     # numerics stay as floats (acidity/score/price all benefit from
     # decimals).
     out["id"] = out["id"].astype(int)
+    out["tasting_id"] = out["tasting_id"].astype(int)
 
     # pandas 2.x emits a FutureWarning when fillna() silently downcasts
     # an object column (here NaN/None -> bool). Opt into the future
@@ -137,6 +147,12 @@ def normalize(df: Optional[pd.DataFrame]) -> pd.DataFrame:
         for col in BOOL_COLUMNS:
             out[col] = out[col].fillna(False).astype(bool)
 
+    out["liked"] = pd.Series(
+        [None if pd.isna(value) else bool(value) for value in out["liked"]],
+        index=out.index,
+        dtype=object,
+    )
+
     for col in TEXT_COLUMNS:
         out[col] = out[col].fillna(DEFAULTS[col]).astype(str)
 
@@ -145,7 +161,7 @@ def normalize(df: Optional[pd.DataFrame]) -> pd.DataFrame:
 
 
 def load_history(sb: Client) -> pd.DataFrame:
-    """Load full wine history from Supabase, normalised for downstream use.
+    """Load the cellar with its ratings, normalised for downstream use.
 
     Returns an empty DataFrame with the correct schema if the table is
     empty or the query fails to return data. Errors from the Supabase

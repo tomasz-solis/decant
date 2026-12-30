@@ -2,6 +2,7 @@
 
 import os
 import json
+import re
 from typing import Optional
 
 import pandas as pd
@@ -225,27 +226,22 @@ Provide JSON with: match_score (0-100), qualitative_analysis, key_alignment, key
         time - which made the downstream palate score visibly unstable
         (the same wine scored 84% then 95% across renders). Caching the
         first extraction freezes the result for that name.
+
+        The prompt describes the wine only. Past ratings stay out of it, because
+        they would pull the features towards what the user already likes.
         """
         # Sanitize input
         wine_name = sanitize_text_input(wine_name)
 
         # Cache by name. Frozen on first extraction; re-checks reuse it.
-        cache_key = f"winedata_{wine_name}"
+        # Raise the version when the prompt changes, so older answers are ignored.
+        cache_key = f"winedata_v3_{wine_name}"
         cached = _llm_cache.get(cache_key, OPENAI_MODEL)
         if cached:
             logger.info("Using cached wine-data extraction")
             return WineExtraction(**cached)
 
-        # Build context from liked wines
-        context = ""
-        if len(self.liked_examples) > 0:
-            context = "\n\n## USER'S TASTE PROFILE (Recent Liked Wines):\n"
-            for _, wine in self.liked_examples.tail(3).iterrows():
-                context += f"- {wine['producer']}: Acidity {wine['acidity']}/10, Minerality {wine['minerality']}/10\n"
-
         prompt = f"""Extract wine information from this wine name.
-
-{context}
 
 WINE NAME: {wine_name}
 
@@ -254,9 +250,9 @@ Infer all attributes using wine knowledge.
 ## REQUIRED FIELDS:
 
 ### Basic Info
-1. wine_name: Full name with vintage (e.g., "Fefiñanes Albariño 2022")
+1. wine_name: Full name. Include a year only if WINE NAME has one
 2. producer: Winery name
-3. vintage: Year (or use current year if not specified)
+3. vintage: The year in WINE NAME, or null if there is none. NEVER guess it
 4. notes: Professional tasting notes based on typical characteristics
 5. score: Your quality rating 1-10 based on wine knowledge and reputation
 
@@ -289,6 +285,12 @@ Return JSON only with these exact field names.
             ]
 
             response = self._call_openai_with_retry(messages)
+            # The model still guesses years at times. Keep only one the person typed.
+            year = str(response.get("vintage") or "")
+            if year not in re.findall(r"\d{4}", wine_name):
+                response["vintage"] = None
+                if year:
+                    response["wine_name"] = response["wine_name"].replace(year, "").strip()
             extraction = WineExtraction(**response)
             # Freeze this extraction so re-checking the same name returns
             # identical features (and thus an identical score).

@@ -1,124 +1,54 @@
 #!/usr/bin/env python3
-"""
-Migrate wine images from local storage to Supabase Storage.
+"""Upload the photos in data/wine_images/ to the private Supabase bucket.
 
-This script uploads all existing wine photos from data/wine_images/
-to Supabase Storage bucket 'wine-images'.
+Run once, after sql/personal_ratings.sql, from the repo root:
 
-Usage:
     python scripts/migrate_images_to_supabase.py
+
+It asks for your Decant sign-in. Wines that already have an uploaded photo are
+skipped, so it is safe to run again. Local files are not deleted.
 """
 
+import getpass
 import sys
 from pathlib import Path
 
-# Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from decant.database import get_supabase_client, upload_wine_image
+from decant.services.image_storage import get_wine_image_path, save_wine_photo
+from decant.supabase_session import _new_client
+from decant.wines_repo import repo_list_wines
 
 
-def migrate_images_to_supabase():
-    """Migrate local wine images to Supabase Storage."""
-    images_dir = Path("data/wine_images")
-
-    if not images_dir.exists():
-        print(f"Failed Images directory not found: {images_dir}")
-        return
-
-    # Check Supabase connection
-    client = get_supabase_client()
-    if not client:
-        print("Failed Supabase client not configured")
-        print("\nTip Add to .streamlit/secrets.toml:")
-        print('SUPABASE_URL = "https://rageghyliafgxublfljb.supabase.co"')
-        print('SUPABASE_KEY = "your-anon-key-here"')
-        print("\nGet your anon key from:")
-        print("https://supabase.com/dashboard/project/rageghyliafgxublfljb/settings/api")
-        return
-
-    # Check if bucket exists
-    try:
-        buckets = client.storage.list_buckets()
-        bucket_names = [b.name for b in buckets]
-        if 'wine-images' not in bucket_names:
-            print("Package Creating 'wine-images' bucket...")
-            client.storage.create_bucket(
-                'wine-images',
-                {
-                    'public': True,
-                    'file_size_limit': 5242880  # 5MB
-                }
-            )
-            print("OK Bucket created")
-    except Exception as e:
-        print(f"Warning:  Could not check/create bucket: {e}")
-        print("   Continuing anyway...")
-
-    print(f"\nRun Starting image migration from {images_dir}...\n")
-
-    # Get all image files
-    image_files = list(images_dir.glob("*.png")) + \
-                  list(images_dir.glob("*.jpg")) + \
-                  list(images_dir.glob("*.jpeg")) + \
-                  list(images_dir.glob("*.webp"))
-
-    if not image_files:
-        print("Failed No images found to migrate")
-        return
-
-    success_count = 0
-    error_count = 0
-
-    for image_path in image_files:
-        # Extract wine name from filename
-        wine_name = image_path.stem.replace('_', ' ').title()
-
+def upload_local_photos(sb) -> tuple[int, int]:
+    """Upload each wine's local photo. Returns how many worked and failed."""
+    done = failed = 0
+    wines = repo_list_wines(sb)
+    for wine in wines.to_dict("records"):
+        path = get_wine_image_path(wine["wine_name"])
+        if wine.get("photo_path") or not path:
+            continue
         try:
-            # Read image data
-            with open(image_path, 'rb') as f:
-                image_data = f.read()
+            with open(path, "rb") as photo:
+                save_wine_photo(sb, wine["id"], photo)
+            done += 1
+            print(f"Uploaded {Path(path).name}")
+        except Exception as error:
+            failed += 1
+            print(f"Failed {Path(path).name}: {error}")
+    return done, failed
 
-            # Determine content type
-            ext = image_path.suffix.lower()
-            content_type = {
-                '.png': 'image/png',
-                '.jpg': 'image/jpeg',
-                '.jpeg': 'image/jpeg',
-                '.webp': 'image/webp'
-            }.get(ext, 'image/png')
 
-            # Upload to Supabase
-            public_url = upload_wine_image(wine_name, image_data, content_type)
-
-            if public_url:
-                print(f"   OK {image_path.name} → {wine_name}")
-                success_count += 1
-            else:
-                print(f"   Failed {image_path.name} - Upload failed")
-                error_count += 1
-
-        except Exception as e:
-            print(f"   Failed {image_path.name} - Error: {e}")
-            error_count += 1
-
-    # Summary
-    print()
-    print("Charts: Migration Summary:")
-    print(f"   OK Successfully uploaded: {success_count} images")
-    if error_count > 0:
-        print(f"   Failed Errors: {error_count} images")
-    print()
-
-    if success_count > 0:
-        print("\n Migration complete!")
-        print("\nTip Next steps:")
-        print("   1. Images are now in Supabase Storage")
-        print("   2. The app will automatically use Supabase for new images")
-        print("   3. You can safely delete local images (optional)")
-    else:
-        print("\nWarning:  No images were migrated successfully")
+def main() -> int:
+    """Sign in, upload, and report."""
+    sb = _new_client()
+    sb.auth.sign_in_with_password(
+        {"email": input("Email: ").strip(), "password": getpass.getpass("Password: ")}
+    )
+    done, failed = upload_local_photos(sb)
+    print(f"{done} uploaded, {failed} failed.")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    migrate_images_to_supabase()
+    raise SystemExit(main())

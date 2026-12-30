@@ -20,48 +20,42 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 
 import streamlit as st
 from openai import OpenAI
 
 from decant.config import OPENAI_MODEL, OPENAI_TEMPERATURE
-from decant.services.data_access import normalize as _ensure_wine_df
+from decant.constants import Sweetness, WineColor
+from decant.services.image_storage import to_jpeg
+
+logger = logging.getLogger(__name__)
+
+# Wide enough to read the small print on a label.
+_READ_WIDTH = 1600
 
 
-def extract_complete_wine_data(image_file, history_df, client: OpenAI):
+def extract_complete_wine_data(image_file, client: OpenAI):
     """Extract wine data from a label photo via OpenAI Vision.
 
+    The prompt describes the wine only. Past ratings stay out of it, because
+    they would pull the features towards what the user already likes.
+
     Args:
-        image_file: Streamlit-uploaded file (has .name and .read()).
-        history_df: Recent history, used to build a few-shot context
-            block in the prompt.
+        image_file: Streamlit-uploaded file or any readable image file.
         client: OpenAI client instance. Caller owns the lifecycle so
             the same client is reused across the app.
 
     Returns:
         dict with the wine fields the app stores, or None on failure.
-        Surfaces warnings/errors via Streamlit directly.
+        The caller explains a failure to the user.
     """
     try:
-        # Convert image to base64
-        image_bytes = image_file.read()
-        base64_image = base64.b64encode(image_bytes).decode('utf-8')
-        image_type = "image/jpeg" if image_file.name.lower().endswith('.jpg') or image_file.name.lower().endswith('.jpeg') else "image/png"
-
-        # Build self-learning context from liked wines
-        context = ""
-        safe_history_df = _ensure_wine_df(history_df)
-        if not safe_history_df.empty:
-            liked_wines = safe_history_df[safe_history_df['liked'].eq(True)].tail(5)
-            if len(liked_wines) > 0:
-                context = "\n\nUSER'S TASTE PROFILE (Recent Liked Wines):\n"
-                for _, wine in liked_wines.iterrows():
-                    context += f"- {wine.get('wine_name', 'Unknown')}: Acidity {wine.get('acidity', 0)}/10, Minerality {wine.get('minerality', 0)}/10\n"
+        # A fresh copy, so the place the photo was taken never leaves the app.
+        base64_image = base64.b64encode(to_jpeg(image_file, _READ_WIDTH)).decode('utf-8')
 
         # Extraction prompt (JSON format)
-        prompt = f"""Analyze this wine bottle and extract complete wine information.
-
-{context}
+        prompt = """Analyze this wine bottle and extract complete wine information.
 
 ## INSTRUCTIONS:
 
@@ -83,13 +77,12 @@ Remember: Producers within the same region can be VERY different. Use your knowl
 
 Return JSON with these exact fields:
 
-{{
-  "wine_name": "Full name with vintage",
+{
+  "wine_name": "Full name as on the label",
   "producer": "Winery name",
   "vintage": 2021,
   "notes": "Professional tasting notes based on this producer's style",
   "score": 7.5,
-  "price": 15.0,
   "country": "Spain",
   "region": "Bierzo",
   "wine_color": "Red",
@@ -101,9 +94,10 @@ Return JSON with these exact fields:
   "fruitiness": 8.0,
   "tannin": 6.5,
   "body": 6.5
-}}
+}
 
 CONSTRAINTS:
+- vintage: the year you can read on the label, or null. NEVER guess it
 - Whites typically have tannin 1-3, reds 5-9
 - wine_color: MUST be "White", "Red", "Rosé", or "Orange"
 - sweetness: MUST be "Dry", "Medium-Dry", "Medium-Sweet", or "Sweet"
@@ -120,7 +114,7 @@ Return ONLY valid JSON."""
                 "role": "user",
                 "content": [
                     {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": f"data:{image_type};base64,{base64_image}"}}
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}}
                 ]
             }],
             response_format={"type": "json_object"},
@@ -136,18 +130,10 @@ Return ONLY valid JSON."""
         # Ensure liked field exists (user will set)
         raw_data['liked'] = None
 
-        # Map price_eur to price if needed
-        if 'price_eur' in raw_data and 'price' not in raw_data:
-            raw_data['price'] = raw_data['price_eur']
-
-        # Ensure all required fields exist with reasonable fallbacks
-        if 'price' not in raw_data:
-            raw_data['price'] = 0.0
+        # Only the person knows what they paid.
+        raw_data['price'] = None
 
         # Validate extracted data before returning
-        from pydantic import ValidationError
-        from decant.constants import WineColor, Sweetness
-
         # Validate critical fields
         validation_errors = []
 
@@ -202,21 +188,11 @@ Return ONLY valid JSON."""
 
         # If critical validation errors, return None
         if validation_errors:
-            st.error(f"Critical validation errors: {', '.join(validation_errors)}")
-            st.info("Please verify the image and try again, or enter data manually.")
+            logger.error("Photo answer was incomplete: %s", ", ".join(validation_errors))
             return None
 
         return raw_data
 
-    except json.JSONDecodeError as je:
-        st.error(f"LLM returned invalid JSON: {je}")
-        st.info("Please try again or enter data manually.")
-        return None
-    except ValidationError as ve:
-        st.error(f"Validation error: {ve}")
-        st.info("Please try again or enter data manually.")
-        return None
     except Exception as e:
-        st.error(f"Error extracting wine data: {str(e)}")
-        st.info("Please try again or enter data manually.")
+        logger.error("Reading a photo failed: %s", e)
         return None

@@ -56,13 +56,13 @@ def tone_class_for_wine_color(wine_color: object) -> str:
 
 
 def format_score(value: object, suffix: str = "") -> str:
-    """Format a score-ish number with one decimal place."""
+    """Format a score with one decimal place, or say it is not rated."""
     try:
         number = float(value)
     except (TypeError, ValueError):
-        return "0.0" + suffix
+        return "Not rated"
     if pd.isna(number):
-        return "0.0" + suffix
+        return "Not rated"
     return f"{number:.1f}{suffix}"
 
 
@@ -72,8 +72,8 @@ def format_price_eur(value: object) -> str:
         number = float(value)
     except (TypeError, ValueError):
         number = 0.0
-    if pd.isna(number):
-        number = 0.0
+    if pd.isna(number) or number == 0:
+        return "Not given"
     return f"&euro;{number:,.0f}"
 
 
@@ -128,9 +128,10 @@ def render_cellar_snapshot(history_df: pd.DataFrame) -> None:
     total = len(history_df)
 
     if "liked" in history_df.columns:
-        liked = int(history_df["liked"].fillna(False).astype(bool).sum())
+        liked = int(history_df["liked"].eq(True).sum())
+        rated = int(history_df["liked"].notna().sum())
     else:
-        liked = 0
+        liked = rated = 0
 
     if "score" in history_df.columns:
         avg_score = pd.to_numeric(history_df["score"], errors="coerce").mean()
@@ -159,7 +160,7 @@ def render_cellar_snapshot(history_df: pd.DataFrame) -> None:
     else:
         countries = 0
 
-    hit_rate = f"{liked / total:.0%} hit rate" if total else "rated favorites"
+    hit_rate = f"{liked / rated:.0%} hit rate" if rated else "none rated yet"
     metrics = (
         ("Wines", f"{total:,}", "in the cellar"),
         ("Liked", f"{liked:,}", hit_rate),

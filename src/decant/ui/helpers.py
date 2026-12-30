@@ -8,10 +8,15 @@ not app-level orchestration.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 import pandas as pd
 import streamlit as st
+
+
+# Form label -> stored `liked` value. The order matters: unrated comes first,
+# so an untouched form never records an opinion.
+LIKED_CHOICES: dict[str, Optional[bool]] = {"Not yet": None, "Yes": True, "No": False}
 
 
 def should_display_vintage(vintage_value: Any) -> bool:
@@ -29,6 +34,15 @@ def should_display_vintage(vintage_value: Any) -> bool:
         return 0 < vintage_int < 2100
     except (ValueError, TypeError):
         return False
+
+
+def rating_error(score: Optional[float], liked: Optional[bool]) -> Optional[str]:
+    """Explain a half-filled rating. Both set or both blank is fine."""
+    if (score is None) == (liked is None):
+        return None
+    if score is None:
+        return "Add a score to finish the rating, or choose Not yet to leave it unrated."
+    return "Choose Yes or No to finish the rating, or clear the score to leave it unrated."
 
 
 def show_empty_data_diagnostics() -> None:

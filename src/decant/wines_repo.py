@@ -48,17 +48,30 @@ def _is_debug_enabled() -> bool:
     return bool(debug_value)
 
 
+def _latest_rating(tastings: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pick the latest rating of a wine. The cellar's members share its ratings."""
+    latest = max(tastings, key=lambda t: t["id"], default={})
+    return {
+        "score": latest.get("score"),
+        "liked": latest.get("liked"),
+        "tasting_id": latest.get("id"),
+    }
+
+
 def repo_list_wines(sb: Client) -> pd.DataFrame:
-    """Return wines for the shared cellar ordered by newest first."""
+    """Return the cellar's wines, newest first, each with its latest rating."""
     cellar_id = _get_cellar_id()
     res = (
         sb.table("wines")
-        .select("*")
+        .select("*, tastings(id, score, liked)")
         .eq("cellar_id", cellar_id)
         .order("created_at", desc=True)
         .execute()
     )
-    rows = res.data or []
+    rows = [
+        {**row, **_latest_rating(row.pop("tastings", None) or [])}
+        for row in res.data or []
+    ]
     df = pd.DataFrame(rows)
 
     if df.empty:
@@ -95,12 +108,88 @@ def repo_list_wines(sb: Client) -> pd.DataFrame:
     return df
 
 
-def repo_add_wine(sb: Client, row_data: dict[str, Any]) -> dict[str, Any]:
-    """Insert a wine row scoped to a cellar."""
-    row_data["cellar_id"] = _get_cellar_id()
-    response = sb.table("wines").insert(row_data).execute()
-    data = response.data or []
-    return data[0] if data else {}
+_FEATURES = frozenset({"acidity", "minerality", "fruitiness", "tannin", "body"})
+# `data_access.normalize` fills gaps in these with 0. The database keeps NULL.
+_ZERO_MEANS_MISSING = _FEATURES | {"vintage", "price"}
+
+
+def _clean(fields: dict[str, Any], allowed: frozenset[str]) -> dict[str, Any]:
+    """Keep the allowed fields and turn every kind of "missing" into None."""
+    out: dict[str, Any] = {}
+    for name in sorted(allowed & fields.keys()):
+        value = fields[name]
+        if hasattr(value, "item"):
+            value = value.item()  # numpy scalars can't be sent as JSON
+        missing = (
+            pd.isna(value)
+            or value in ("", "Unknown")
+            or (name in _ZERO_MEANS_MISSING and value == 0)
+        )
+        out[name] = None if missing else value
+    return out
+
+
+def repo_save_wine(
+    sb: Client,
+    fields: dict[str, Any],
+    score: float | None = None,
+    liked: bool | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Save a wine and, if given, a rating of it.
+
+    A wine already in the cellar under the same name and vintage is reused, so
+    a second tasting adds a rating instead of a second wine. That also makes it
+    safe to save again if the rating failed after the wine was stored.
+
+    Returns:
+        The wine row, and True if the wine is new.
+    """
+    cellar_id = _get_cellar_id()
+    wine = _clean(fields, (_EDITABLE_FIELDS - {"photo_path"}) | _FEATURES)
+
+    query = (
+        sb.table("wines").select("*")
+        .eq("cellar_id", cellar_id)
+        .eq("wine_name", wine["wine_name"])
+    )
+    if wine.get("vintage") is None:
+        query = query.is_("vintage", "null")
+    else:
+        query = query.eq("vintage", wine["vintage"])
+    found = query.limit(1).execute().data or []
+
+    row = found[0] if found else (
+        sb.table("wines").insert({**wine, "cellar_id": cellar_id}).execute().data[0]
+    )
+    if score is not None:
+        repo_rate_wine(sb, row["id"], score, liked)
+    return row, not found
+
+
+def repo_rate_wine(
+    sb: Client,
+    wine_id: int,
+    score: float | None,
+    liked: bool | None,
+    tasting_id: int | None = None,
+) -> None:
+    """Add, change or remove a rating of a wine.
+
+    With `tasting_id` that rating is changed, or removed if `score` is None.
+    The database refuses anyone outside the cellar.
+    """
+    table = sb.table("tastings")
+    if score is None:
+        if not tasting_id:
+            return
+        query = table.delete().eq("id", tasting_id)
+    elif tasting_id:
+        query = table.update({"score": score, "liked": liked}).eq("id", tasting_id)
+    else:
+        query = table.insert({"wine_id": wine_id, "score": score, "liked": liked})
+    if not query.execute().data:
+        # A row the policies hide is skipped without an error.
+        raise RuntimeError("The rating was not saved.")
 
 
 def repo_update_wine(
@@ -143,10 +232,10 @@ def repo_update_wine(
         normally); prior-tasting matching uses tokenised wine_name,
         so small corrections still match across the rename but a
         wholesale rename would stop matching prior history; the
-        unique constraint on (user_id, wine_name, vintage) rejects
+        unique index on (cellar_id, wine_name, vintage) rejects
         a rename that collides with an existing wine.
     """
-    allowed = {k: v for k, v in fields.items() if k in _EDITABLE_FIELDS}
+    allowed = _clean(fields, _EDITABLE_FIELDS)
     if not allowed:
         return {}
 
@@ -170,7 +259,7 @@ def repo_update_wine(
 # side-effects: the LLM cache keyed by name goes stale (harmless,
 # expires in 24h), prior-tasting matching still works as long as
 # token overlap survives the rename, and the unique constraint on
-# (user_id, wine_name, vintage) will reject a rename that collides
+# (cellar_id, wine_name, vintage) will reject a rename that collides
 # with an existing wine.
 _EDITABLE_FIELDS: frozenset[str] = frozenset({
     "wine_name",
@@ -179,16 +268,10 @@ _EDITABLE_FIELDS: frozenset[str] = frozenset({
     "region",
     "country",
     "price",
-    "score",
-    "liked",
     "notes",
     "wine_color",
     "is_sparkling",
     "is_natural",
     "sweetness",
+    "photo_path",
 })
-
-
-def list_wines(sb: Client) -> pd.DataFrame:
-    """Backward-compatible wrapper."""
-    return repo_list_wines(sb)

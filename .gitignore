@@ -84,3 +84,12 @@ htmlcov/
 .mypy_cache/
 changes.txt
 .claude/
+
+# Live database structure. Holds account and cellar ids.
+schema_export.json
+
+# Facts and corrections for your own wines
+data/wine_facts.json
+data/wine_fixes.sql
+data/wine_names.sql
+data/ai_test*.json

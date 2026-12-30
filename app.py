@@ -3,6 +3,7 @@ Decant - Taste, with confidence.
 A Streamlit app for wine analytics and personalized recommendations using In-Context Learning.
 """
 
+import logging
 import sys
 import os
 from pathlib import Path
@@ -18,7 +19,6 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from decant import VinoPredictor
 from decant.supabase_session import (
-    get_anon_supabase,
     get_user_supabase,
     is_authenticated,
 )
@@ -26,12 +26,14 @@ from decant.constants import FilePaths
 from decant.ui.auth_form import render_header_auth
 from decant.ui.editorial import render_cellar_snapshot
 from decant.ui.styles import apply_global_styles
+from decant.services.data_access import load_history
 from decant.services.data_access import normalize as ensure_wine_df
 from decant.ui import tab_add_wine, tab_gallery, tab_palate_maps, tab_stats
-from decant.wines_repo import list_wines as repo_list_wines
 
 # Load environment variables
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 def is_streamlit_cloud() -> bool:
@@ -97,17 +99,10 @@ def is_debug_enabled() -> bool:
     return debug_value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-# Authentication: anonymous browsing is allowed by default. Sign-in is
-# rendered via the top-right popover (see render_header_auth) and
-# unlocks Tab 1 + any RLS-protected operation. There is no
-# Streamlit-side username concept anymore - `is_authenticated()`
-# checks the Supabase session.
+# Sign-in is rendered at the top right (see render_header_auth).
 check_required_supabase_secrets()
 is_guest = not is_authenticated()
 DEBUG_MODE = is_debug_enabled()
-
-# Detect Streamlit Cloud environment
-IS_STREAMLIT_CLOUD = is_streamlit_cloud()
 
 # Initialize OpenAI client for Vision API
 # For Streamlit Cloud: use st.secrets, fallback to env vars for local dev
@@ -164,36 +159,24 @@ def load_predictor(history_df: Optional[pd.DataFrame] = None):
 
 
 def load_wine_data():
-    """Load wine data for the shared cellar.
-
-    Uses the authenticated client when the user is signed in (write-capable
-    session, RLS sees the user), or the anon client for guests (read-only,
-    RLS must allow anon SELECT on the wines table).
-    """
+    """Load the shared cellar with its ratings."""
     missing_secrets = st.session_state.get("_decant_local_preview_missing_secrets")
     if missing_secrets:
         st.session_state["_wine_data_source"] = "local_missing_secrets"
         return load_local_wine_data()
 
     try:
-        if is_authenticated():
-            sb = get_user_supabase()
-        else:
-            sb = get_anon_supabase()
-        df = repo_list_wines(sb)
+        history_df = load_history(get_user_supabase())
         st.session_state["_wine_data_source"] = "supabase"
-        return ensure_wine_df(df)
+        return history_df
     except Exception as e:
-        st.session_state.pop("_wine_df_empty_debug", None)
-        fallback_df = load_local_wine_data()
-        if not fallback_df.empty:
-            st.session_state["_wine_data_source"] = "local_supabase_error"
-            st.session_state["_wine_data_source_error"] = str(e)
-            return fallback_df
-
-        st.session_state["_wine_data_source"] = "empty_supabase_error"
-        st.error(f"Supabase error while loading wines: {e}")
-        return ensure_wine_df(None)
+        # Never swap in the sample wines here. The page would look normal
+        # while showing the wrong wines.
+        logger.error("Loading wines from Supabase failed: %s", e)
+        st.error("Can't reach your cellar right now. Reload the page to try again.")
+        if DEBUG_MODE:
+            st.caption(str(e))
+        st.stop()
 
 
 def load_local_wine_data() -> pd.DataFrame:
@@ -207,13 +190,6 @@ def load_local_wine_data() -> pd.DataFrame:
     except Exception as e:
         st.session_state["_wine_data_source_error"] = str(e)
         return ensure_wine_df(None)
-
-
-def clear_wine_data_cache() -> None:
-    """Clear cached wine data when cache decorators are enabled."""
-    clear_fn = getattr(load_wine_data, "clear", None)
-    if callable(clear_fn):
-        clear_fn()
 
 
 def main():
@@ -236,19 +212,13 @@ def main():
     with header_right:
         render_header_auth(contact_email=str(contact_email))
 
-    # Guest mode banner
-    if is_guest:
-        st.info("Guest mode: you can browse the collection. Log in to add wines.")
+    # The database shows the cellar to its members only. Without Supabase
+    # secrets the app shows the bundled sample, which needs no sign-in.
+    if is_guest and not st.session_state.get("_decant_local_preview_missing_secrets"):
+        st.info("Sign in to see your cellar. Use the Sign in button at the top.")
+        st.stop()
 
-    # Streamlit Cloud deployment warning (persistent at top)
-    if IS_STREAMLIT_CLOUD:
-        st.info(
-            "**Running on Streamlit Cloud**: Your tasting history is stored in a CSV file. "
-            "On the free tier, data will reset when the app restarts. "
-            "Use the Download button in Analytics to backup your collection regularly."
-        )
-
-    history_df = ensure_wine_df(load_wine_data())
+    history_df = load_wine_data()
     wine_data_source = st.session_state.get("_wine_data_source")
     if wine_data_source == "local_missing_secrets":
         missing = st.session_state.get("_decant_local_preview_missing_secrets", [])
@@ -256,13 +226,6 @@ def main():
             "Local preview mode: using bundled CSV data because Supabase "
             f"secret(s) are missing: {', '.join(missing)}."
         )
-    elif wine_data_source == "local_supabase_error":
-        st.warning(
-            "Supabase is not reachable from this local run, so Decant is "
-            "showing bundled CSV data in read-only mode."
-        )
-        if DEBUG_MODE:
-            st.caption(st.session_state.get("_wine_data_source_error", ""))
 
     if client is None and not is_guest:
         st.warning(

@@ -111,7 +111,7 @@ class WineExtraction(BaseModel):
 
     wine_name: str = Field(..., description="Full wine name with vintage")
     producer: str = Field(..., description="Producer/winery name")
-    vintage: int = Field(..., ge=1900, le=2100, description="Vintage year")
+    vintage: Optional[int] = Field(None, ge=1900, le=2100, description="Vintage year, if known")
     notes: str = Field(..., description="Professional tasting notes")
     score: float = Field(..., ge=1.0, le=10.0, description="Quality score 1-10")
 

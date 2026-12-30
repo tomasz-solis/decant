@@ -1,26 +1,35 @@
-"""Image storage helpers: save uploaded wine images to disk and look them up later.
+"""Bottle photos in a private Supabase bucket.
 
-These functions operate on the local filesystem (`data/wine_images/`). They
-do not touch Supabase Storage; the original code that did is in
-`decant.database` and is dead in the live app.
+Each wine has its own folder, `<wine id>/<random name>.jpg`, and
+`wines.photo_path` points at the current photo. The database lets only cellar
+members read or add them, so the browser gets links that expire.
 
-`save_wine_image` calls `st.error` on failure to surface the error in the
-UI. This is a slight smell (a service touching the UI layer) but is
-preserved from the original code to keep behaviour identical during the
-Phase 3 refactor. A later pass should refactor it to return a
-result/error tuple and let the caller render.
+Photos that came with the repo in `data/wine_images/` still show for wines
+without an uploaded one.
 """
 
 from __future__ import annotations
 
+import io
+import logging
 import re
+import time
+import uuid
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Optional
 
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
+from supabase import Client
+
+from decant.wines_repo import repo_update_wine
 
 
+logger = logging.getLogger(__name__)
+
+BUCKET = "wine-images"
+LINK_SECONDS = 3600
+_LINKS_KEY = "_photo_links"
 WINE_IMAGE_DIR = Path("data/wine_images")
 SUPPORTED_EXTENSIONS = ("jpg", "jpeg", "png", "webp")
 MAX_IMAGE_WIDTH = 800
@@ -49,7 +58,7 @@ def get_wine_image_url(wine_name: str, producer: str) -> Optional[str]:
 
 
 def get_wine_image_path(wine_name: str) -> Optional[str]:
-    """Return the local path to a wine's saved image, or None if absent.
+    """Return the path of a photo that came with the repo, or None if absent.
 
     Looks for files matching the slugified name with any of the
     supported extensions.
@@ -62,37 +71,54 @@ def get_wine_image_path(wine_name: str) -> Optional[str]:
     return None
 
 
-def save_wine_image(uploaded_file, wine_name: str) -> Optional[str]:
-    """Save an uploaded image under a slugified wine name.
+def to_jpeg(photo: BinaryIO, max_width: int = MAX_IMAGE_WIDTH) -> bytes:
+    """Return the photo as a small upright JPEG without its metadata.
 
-    Resizes images wider than `MAX_IMAGE_WIDTH` and converts RGBA to
-    RGB-with-white-background so JPEG saves work. Returns the saved
-    path on success, None on failure (and shows the error in the UI).
+    Phone photos carry the place they were taken. Saving a fresh image drops it.
     """
-    try:
-        safe_name = _safe_filename(wine_name)
+    image = ImageOps.exif_transpose(Image.open(photo)).convert("RGBA")
+    if image.width > max_width:
+        height = max(1, int(image.height * max_width / image.width))
+        image = image.resize((max_width, height), Image.Resampling.LANCZOS)
+    flat = Image.new("RGB", image.size, (255, 255, 255))
+    flat.paste(image, mask=image.getchannel("A"))
+    out = io.BytesIO()
+    flat.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    return out.getvalue()
 
-        file_ext = uploaded_file.name.split(".")[-1].lower()
-        if file_ext not in SUPPORTED_EXTENSIONS:
-            file_ext = "jpg"
 
-        WINE_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-        image_path = WINE_IMAGE_DIR / f"{safe_name}.{file_ext}"
+def save_wine_photo(
+    sb: Client, wine_id: int, photo: BinaryIO, old_path: Optional[str] = None
+) -> None:
+    """Upload a photo and make it the wine's current one. Raises on failure."""
+    bucket = sb.storage.from_(BUCKET)
+    path = f"{int(wine_id)}/{uuid.uuid4().hex}.jpg"
+    bucket.upload(path, to_jpeg(photo), {"content-type": "image/jpeg"})
+    if not repo_update_wine(sb, int(wine_id), {"photo_path": path}):
+        bucket.remove([path])
+        raise RuntimeError("The photo was not saved.")
+    if old_path:
+        try:
+            bucket.remove([old_path])
+        except Exception as exc:
+            # The new photo is in place. A leftover file is private and harmless.
+            logger.warning("Removing an old photo failed: %s", exc)
 
-        image = Image.open(uploaded_file)
 
-        if image.width > MAX_IMAGE_WIDTH:
-            ratio = MAX_IMAGE_WIDTH / image.width
-            new_height = int(image.height * ratio)
-            image = image.resize((MAX_IMAGE_WIDTH, new_height), Image.Resampling.LANCZOS)
-
-        if image.mode == "RGBA":
-            background = Image.new("RGB", image.size, (255, 255, 255))
-            background.paste(image, mask=image.split()[3])
-            image = background
-
-        image.save(image_path, quality=JPEG_QUALITY, optimize=True)
-        return str(image_path)
-    except Exception as e:
-        st.error(f"Error saving image: {e}")
-        return None
+def photo_links(sb: Client, paths: list[str]) -> dict[str, str]:
+    """Return a temporary link for each photo, reusing links that still work."""
+    now = time.time()
+    links = {
+        path: link
+        for path, link in st.session_state.get(_LINKS_KEY, {}).items()
+        if link[1] > now
+    }
+    new = [path for path in paths if path not in links]
+    if new:
+        # Renew ten minutes early, so an open page doesn't lose its photos.
+        good_until = now + LINK_SECONDS - 600
+        for item in sb.storage.from_(BUCKET).create_signed_urls(new, LINK_SECONDS):
+            if not item["error"]:
+                links[item["path"]] = (item["signedURL"], good_until)
+    st.session_state[_LINKS_KEY] = links
+    return {path: links[path][0] for path in paths if path in links}
