@@ -17,6 +17,10 @@ type List = keyof typeof LISTS;
 
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const takeFocus = (element: HTMLElement | null) => element?.focus();
+/** Opening a wine beside the shelves makes them narrower, which can move its bottle out of sight. */
+const keepInSight = (row: HTMLElement | null) => {
+  if (matchMedia("(min-width: 64rem)").matches) row?.scrollIntoView({ block: "nearest" });
+};
 
 /** Everything you had, still have to rate, or want to buy. */
 export function Cellar() {
@@ -97,7 +101,7 @@ export function Cellar() {
   const row = (bottle: Bottle) => {
     const isOpen = open === bottle.id;
     return (
-      <li key={bottle.id} className={isOpen ? "open" : undefined} data-wine={isOpen && bottle.color ? bottle.color : undefined}>
+      <li key={bottle.id} ref={isOpen ? keepInSight : undefined} className={isOpen ? "open" : undefined} data-wine={isOpen && bottle.color ? bottle.color : undefined}>
         <button
           type="button"
           ref={back === "row" && isOpen ? takeFocus : undefined}
@@ -109,15 +113,35 @@ export function Cellar() {
           }}
         >
           <Drawing wine={bottle} score={scoreOf(bottle)} />
-          {!isOpen && <Edge wine={bottle} />}
+          <Edge wine={bottle} />
           <span>
-            <strong>{isOpen ? title(bottle) : hyphenated(title(bottle))}</strong>
-            <small>{isOpen ? line(bottle.producer, bottle.region) : bottle.producer}</small>
+            <strong>{hyphenated(title(bottle))}</strong>
+            <small>
+              {bottle.producer}
+              {isOpen && bottle.region && <span className="narrow">{bottle.producer && ", "}{bottle.region}</span>}
+            </small>
             <Mark bottle={bottle} />
           </span>
         </button>
         {isOpen && (
           <div className="more">
+            {/* On a wide screen this stands beside the shelves, so it repeats which wine it is. */}
+            <div className="beside">
+              <button
+                type="button"
+                className="plain"
+                onClick={(event) => {
+                  event.currentTarget.closest("li")?.querySelector("button")?.focus();
+                  setSaid("");
+                  setOpen(null);
+                }}
+              >
+                Close
+              </button>
+              <Drawing wine={bottle} score={scoreOf(bottle)} />
+              <h2>{hyphenated(title(bottle))}</h2>
+              <p>{line(bottle.producer, bottle.region)}</p>
+            </div>
             {owned(bottle) && <Score bottle={bottle} />}
             {/* A bottle that waits shows no guess, so the guess cannot steer your score. */}
             {!owned(bottle) && <Expected wine={bottle} cellar={cellar} />}
@@ -163,7 +187,7 @@ export function Cellar() {
   };
 
   return (
-    <section>
+    <section className="cellar">
       <h1 ref={back === "heading" ? takeFocus : undefined} tabIndex={-1}>
         Cellar
       </h1>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <path fill="#ffd84a" d="M0 0h512v512H0z"/>
+  <path fill="#14302a" d="M218 72h76v98c0 46 76 54 76 122v220H142V292c0-68 76-76 76-122z"/>
+  <path fill="#b3163f" d="M218 72h76v66h-76z"/>
+  <path fill="#fff" d="M142 308h228v138H142z"/>
+  <path fill="#ffd84a" d="M142 320h228v114H142z"/>
+  <g fill="#1f7a57">
+    <path id="flower" d="M199 377q0-57-57-57q0 57 57 57zM199 377q57 0 57-57q-57 0-57 57zM199 377q0 57 57 57q0-57-57-57zM199 377q-57 0-57 57q57 0 57-57z"/>
+    <use href="#flower" x="114"/>
+  </g>
+</svg>

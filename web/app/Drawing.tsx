@@ -111,11 +111,11 @@ export function Edge({ wine }: { wine: Look }) {
   );
 }
 
-/** A few bottles side by side, for the top of a screen. */
+/** A few bottles side by side, for the top of a screen. A phone shows the first four. */
 export function Shelf({ wines = EVERY }: { wines?: Look[] }) {
   return (
     <div className="shelf" aria-hidden="true">
-      {(wines.length ? wines : EVERY).slice(0, 4).map((wine, i) => (
+      {(wines.length ? wines : EVERY).slice(0, 10).map((wine, i) => (
         <div key={i}>
           <Drawing wine={wine} />
           <Edge wine={wine} />

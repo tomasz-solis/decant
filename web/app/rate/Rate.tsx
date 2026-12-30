@@ -45,7 +45,7 @@ export function Rate() {
     const next = waiting[0];
     const outcome = compared(bottle, cellar);
     return (
-      <section key="saved" className="scene" data-wine={bottle.color ?? undefined}>
+      <section key="saved" className="scene stage" data-wine={bottle.color ?? undefined}>
         <div className="story">
           <Drawing wine={bottle} score={bottle.rating?.score} />
           <h1 ref={takeFocus} tabIndex={-1}>

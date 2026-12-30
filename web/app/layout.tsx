@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: "Decant",
   description: "Check a wine against the bottles you have had.",
   robots: { index: false },
+  appleWebApp: { title: "Decant" },
 };
 
 export const viewport: Viewport = { themeColor: "#dcefe6", viewportFit: "cover" };

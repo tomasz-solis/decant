@@ -97,7 +97,7 @@ export function Check() {
 
   if (view.at === "looking") {
     return (
-      <section key="looking" aria-busy="true">
+      <section key="looking" className="stage" aria-busy="true">
         <div className="story">
           <Drawing wine={BLANK} photo={photo} />
           <h1 ref={focus} tabIndex={-1}>
@@ -130,7 +130,7 @@ export function Check() {
       </p>
     );
     return (
-      <section key="found" className="scene" data-wine={wine.color ?? undefined}>
+      <section key="found" className="scene stage" data-wine={wine.color ?? undefined}>
         <div className="story">
           <Drawing wine={wine} photo={photo} />
           <h1 ref={choice ? undefined : focus} tabIndex={-1}>
@@ -203,7 +203,7 @@ export function Check() {
   }
 
   return (
-    <section key="ask">
+    <section key="ask" className="ask">
       <Shelf wines={cellar} />
       <h1 ref={focus} tabIndex={-1}>
         Check a wine
@@ -218,7 +218,8 @@ export function Check() {
             if (file) void check({ photo: file });
           }}
         />
-        Take a photo of the label
+        <span className="touch">Take a photo of the label</span>
+        <span className="mouse">Choose a photo of the label</span>
       </label>
       <form onSubmit={submit} noValidate>
         <label htmlFor="name">Or type the name</label>

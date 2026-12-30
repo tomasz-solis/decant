@@ -36,6 +36,16 @@ On a phone the menu floats at the bottom, under the thumb. When a screen has its
 
 One wine stands at the right with the text beside it. The cellar is shelves of three bottles on most phones. A wine you open takes a whole row in its own colour.
 
+From 64rem wide the app uses the whole window. The phone rules stay untouched: everything for a computer is in one block at the end of `globals.css`.
+
+- In the cellar the shelves run the full width. The bottle you click is lifted off its shelf, and a panel in its colour describes it at the right.
+- On a found wine the bottle stands in the middle, with its details and buttons at the left and your own history at the right.
+- On a form the bottle stays in sight at the left while the questions run at the right.
+
+## Icon
+
+`web/app/icon.svg` is a bottle with a mosaic label on yellow. After changing it, run `node scripts/icons.mjs` in `web/` to redraw the sizes for phones.
+
 ## Motion
 
 When a wine is found, its bottle is put down on the page. While you wait, a blank bottle pulses. Both stop when the phone asks for less motion.
