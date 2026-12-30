@@ -34,12 +34,12 @@ The font is Bricolage Grotesque, from 500 for text to 800 for headings and score
 
 On a phone the menu floats at the bottom, under the thumb. When a screen has its own buttons there, the menu moves to the top. On a wider screen it is always at the top.
 
-One wine stands at the right with the text beside it. The cellar is shelves of three bottles on most phones. A wine you open takes a whole row in its own colour.
+One wine stands at the right with the text beside it. On a found wine the score comes right under the name, before any other detail, so it is on screen without scrolling. The cellar is shelves of three bottles on most phones. A wine you open takes a whole row in its own colour.
 
 From 64rem wide the app uses the whole window. The phone rules stay untouched: everything for a computer is in one block at the end of `globals.css`.
 
 - In the cellar the shelves run the full width. The bottle you click is lifted off its shelf, and a panel in its colour describes it at the right.
-- On a found wine the bottle stands in the middle, with its details and buttons at the left and your own history at the right.
+- On a found wine the bottle stands in the middle, with its details and buttons at the left, and the score and your own history at the right.
 - On a form the bottle stays in sight at the left while the questions run at the right.
 
 ## Icon

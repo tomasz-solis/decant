@@ -51,7 +51,7 @@ export function Rate() {
           <h1 ref={takeFocus} tabIndex={-1}>
             Rating saved
           </h1>
-          <div className="history">
+          <div className="history verdict">
             <h2>{title(bottle)}</h2>
             <Score bottle={bottle} />
             {outcome && <p>{outcome} The next guess learns from it.</p>}

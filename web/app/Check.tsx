@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BLANK, Drawing, Shelf } from "./Drawing.tsx";
 import { owned } from "./changes.ts";
 import { Shown } from "./db.ts";
+import { compared } from "./expect.ts";
 import { closest, hadBefore, title, type Bottle, type Wine } from "./match.ts";
 import { Expected, line, Notes, Score } from "./Ratings.tsx";
 import { SHOP } from "./sample.ts";
@@ -136,6 +137,7 @@ export function Check() {
           <h1 ref={choice ? undefined : focus} tabIndex={-1}>
             {title(wine)}
           </h1>
+          <Verdict wine={wine} cellar={before} />
           <p>
             {wine.producer}
             <br />
@@ -264,20 +266,42 @@ export function Check() {
   );
 }
 
+const sameYear = (had: Bottle, wine: Wine) => had.vintage === wine.vintage || had.vintage === null;
+
+/** The number you came for: your own score if you had this wine, otherwise the one to expect. */
+function Verdict({ wine, cellar }: { wine: Wine; cellar: Bottle[] }) {
+  const had = hadBefore(wine, cellar.filter(owned));
+  if (!had?.rating || !sameYear(had, wine)) {
+    return (
+      <div className="verdict">
+        <Expected wine={wine} cellar={cellar} />
+      </div>
+    );
+  }
+  const outcome = compared(had, cellar);
+  return (
+    <div className="verdict">
+      <h2>You had this wine</h2>
+      <Score bottle={had} />
+      <p>{month.format(new Date(had.rating.date))}</p>
+      {outcome && <p>{outcome}</p>}
+    </div>
+  );
+}
+
 /** What your own bottles say about this wine. */
 function History({ wine, cellar }: { wine: Wine; cellar: Bottle[] }) {
   const had = hadBefore(wine, cellar.filter(owned));
   if (had) {
-    const sameYear = had.vintage === wine.vintage;
-    const what = sameYear || had.vintage === null ? "this wine" : `the ${had.vintage}`;
+    // The score of this very wine is already at the top.
+    if (had.rating && sameYear(had, wine)) return null;
     return (
       <div className="history">
         <h2>
-          {had.rating ? "You had" : "You already have"} {what}
+          {had.rating ? "You had" : "You already have"} {sameYear(had, wine) ? "this wine" : `the ${had.vintage}`}
         </h2>
         {had.rating ? <Score bottle={had} /> : <p>You haven&apos;t rated it yet.</p>}
-        {!had.rating && <Expected wine={wine} cellar={cellar} />}
-        {had.rating && <p className="when">{month.format(new Date(had.rating.date))}</p>}
+        {had.rating && <p>{month.format(new Date(had.rating.date))}</p>}
       </div>
     );
   }
@@ -288,7 +312,6 @@ function History({ wine, cellar }: { wine: Wine; cellar: Bottle[] }) {
   if (!near.length) {
     return (
       <div className="history">
-        <Expected wine={wine} cellar={cellar} />
         <h2>{heading}</h2>
         <p>You haven&apos;t rated a similar bottle yet, so this one would be a first.</p>
       </div>
@@ -297,7 +320,6 @@ function History({ wine, cellar }: { wine: Wine; cellar: Bottle[] }) {
   const liked = near.filter((close) => close.rating.liked).length;
   return (
     <div className="history">
-      <Expected wine={wine} cellar={cellar} />
       <h2>{heading}</h2>
       <p>
         {near.length === 1
