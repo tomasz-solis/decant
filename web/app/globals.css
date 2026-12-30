@@ -1,0 +1,950 @@
+/* Decant's look: bottles on a shelf, with a mosaic on every label. The wine's colour fills the screen.
+   See DESIGN.md. Light only: it is used in bright shops. */
+:root {
+  --dark: #14302a;
+  --mint: #dcefe6;
+  --edge: 1.25rem;
+  color-scheme: light;
+  accent-color: var(--dark);
+}
+
+/* Colours of a screen without a wine. A wine's colour replaces them below. */
+:root,
+[data-wine] {
+  --page: var(--mint);
+  --ink: var(--dark);
+  --main: var(--dark);
+  --on-main: #fff;
+  --error: #8a0c24;
+  --tile: #b5c9c0;
+  --shape: #5d756b;
+  --light: #eef5f1;
+  --glass: #8aa096;
+}
+
+:is([data-wine="White"], body:has(> main > .scene[data-wine="White"])) {
+  --page: #ffd84a;
+  --tile: #ffd84a;
+  --shape: #1f7a57;
+  --light: #fff3b8;
+  --glass: #93a83a;
+}
+
+:is([data-wine="Red"], body:has(> main > .scene[data-wine="Red"])) {
+  --page: #b3163f;
+  --ink: #fff;
+  --main: #fff;
+  --on-main: var(--dark);
+  --error: #fff;
+  --tile: #b3163f;
+  --shape: #ff8fa3;
+  --light: #ffd3da;
+  --glass: #23382c;
+}
+
+:is([data-wine="Rosé"], body:has(> main > .scene[data-wine="Rosé"])) {
+  --page: #ffa9b8;
+  --tile: #ffa9b8;
+  --shape: #cf2f5b;
+  --light: #ffe4e9;
+  --glass: #ff7d93;
+}
+
+:is([data-wine="Orange"], body:has(> main > .scene[data-wine="Orange"])) {
+  --page: #ff9a3d;
+  --error: #6f0819;
+  --tile: #ff9a3d;
+  --shape: #a83a0b;
+  --light: #ffdfb8;
+  --glass: #d9691a;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* Room for the buttons fixed at the bottom, so they never cover what has focus. */
+html {
+  scroll-padding-bottom: 10rem;
+  background: #c3ded2;
+}
+
+::selection {
+  background: var(--dark);
+  color: #fff;
+}
+
+body {
+  max-width: 34rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 0 var(--edge);
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.4;
+  -webkit-text-size-adjust: 100%;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: calc(3.75rem + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+nav {
+  display: flex;
+  gap: 0.125rem;
+  margin-right: -0.5rem;
+  white-space: nowrap;
+}
+
+nav a {
+  min-height: 2.75rem;
+  display: grid;
+  place-items: center;
+  padding: 0 0.875rem;
+  border-radius: 2rem;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-decoration: none;
+}
+
+nav a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+nav a[aria-current] {
+  background: var(--ink);
+  color: var(--page);
+}
+
+/* The smallest phones. */
+@media (max-width: 22rem) {
+  header {
+    font-size: 1.1875rem;
+  }
+
+  nav a {
+    padding: 0 0.5rem;
+    font-size: 1rem;
+  }
+}
+
+/* On a phone the menu sits under the thumb, unless the screen has its own buttons there. */
+@media (max-width: 40rem) {
+  body:not(:has(.actions)) {
+    padding-bottom: calc(6.25rem + env(safe-area-inset-bottom));
+  }
+
+  body:not(:has(.actions)) nav {
+    position: fixed;
+    z-index: 1;
+    inset: auto 1rem calc(1rem + env(safe-area-inset-bottom));
+    margin: 0;
+    padding: 0.375rem;
+    border-radius: 2.25rem;
+    background: var(--dark);
+  }
+
+  body:not(:has(.actions)) nav a {
+    flex: 1;
+    min-height: 3.375rem;
+    color: #fff;
+    font-size: 1.125rem;
+  }
+
+  body:not(:has(.actions)) nav a[aria-current] {
+    background: #fff;
+    color: var(--dark);
+  }
+
+  body:not(:has(.actions)) nav a:focus-visible {
+    outline-color: #fff;
+    outline-offset: -5px;
+  }
+
+  body:not(:has(.actions)) nav a[aria-current]:focus-visible {
+    outline-color: var(--dark);
+  }
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+main,
+section,
+.rate {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* As wide as the page, so the big bottle can run off its side without making the page wider. */
+main {
+  margin: 0 calc(-1 * var(--edge));
+  padding: 0 var(--edge);
+  overflow-x: clip;
+}
+
+section,
+.rate {
+  gap: 1.5rem;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font-size: 2.5rem;
+  font-weight: 800;
+}
+
+h2 {
+  font-size: 1.4375rem;
+  font-weight: 750;
+}
+
+h3 {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+/* Headings take focus only from script, to announce the new step. */
+:is(h1, h2):focus {
+  outline: none;
+}
+
+ul {
+  list-style: none;
+}
+
+.bottle {
+  display: block;
+  height: 13rem;
+  margin: 0 auto;
+}
+
+.glass {
+  fill: var(--glass);
+}
+
+.cap {
+  fill: var(--dark);
+}
+
+/* A red wine's glass is as dark as its cap, so the cap takes the wine's colour. */
+[data-wine="Red"] .cap {
+  fill: #7f0c2b;
+}
+
+.shine {
+  fill: #fff;
+  opacity: 0.28;
+}
+
+.paper {
+  fill: #fff;
+}
+
+.bottle text {
+  fill: var(--dark);
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+
+.tile {
+  fill: var(--tile);
+}
+
+.shape {
+  fill: var(--shape);
+}
+
+.light {
+  fill: var(--light);
+}
+
+.edge {
+  display: block;
+  width: 100%;
+  height: 1.625rem;
+  border-top: 6px solid var(--dark);
+}
+
+.shelf {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  margin: 0 calc(-1 * var(--edge));
+}
+
+.shelf .bottle {
+  height: 10.5rem;
+}
+
+/* A bottle stands at the right, and the words run beside it. */
+.story {
+  display: flow-root;
+}
+
+.story > .bottle {
+  float: right;
+  height: 29rem;
+  margin: 0 -2rem 0 0.75rem;
+}
+
+.story:has(.near) > .bottle {
+  height: 19rem;
+  margin-right: 0;
+}
+
+.story > .bottle[role="img"] {
+  margin-right: -0.75rem;
+}
+
+.story.short > .bottle {
+  height: 11rem;
+  margin-right: 0.5rem;
+}
+
+.story > p {
+  margin-top: 0.75rem;
+}
+
+.history {
+  margin-top: 1.75rem;
+}
+
+.history > p {
+  margin-top: 0.375rem;
+}
+
+.history > p + h2 {
+  margin-top: 1.75rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The found bottle is put on the table. */
+  .scene > .story > .bottle {
+    animation: stand 480ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    transform-origin: 50% 100%;
+  }
+
+  .blank {
+    animation: wait 700ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes stand {
+  from {
+    opacity: 0;
+    transform: translateY(-2.5rem) rotate(5deg);
+  }
+}
+
+@keyframes wait {
+  to {
+    opacity: 0.45;
+  }
+}
+
+button,
+.camera,
+input {
+  min-height: 3.5rem;
+  border: 0;
+  border-radius: 2rem;
+  background: #fff;
+  color: var(--dark);
+  font: inherit;
+}
+
+button,
+.camera {
+  padding: 0.375rem 1.25rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 150ms ease-out, transform 150ms ease-out;
+}
+
+button:hover {
+  background: #eef5f1;
+}
+
+button:active,
+.camera:active {
+  transform: scale(0.98);
+}
+
+[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.main,
+.camera {
+  background: var(--main);
+  color: var(--on-main);
+}
+
+.main {
+  min-height: 4rem;
+  font-size: 1.375rem;
+}
+
+.main:hover,
+.camera:hover {
+  background: color-mix(in srgb, var(--main) 88%, var(--on-main));
+}
+
+:is(a, button, input):focus-visible,
+.camera:focus-within,
+.pick:has(:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.camera {
+  position: relative;
+  min-height: 7.5rem;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1rem 1.5rem;
+  font-size: 1.625rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+/* A shutter button. */
+.camera::before {
+  content: "";
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 5px;
+  border: 5px solid #fff;
+  border-radius: 50%;
+  background: #fff content-box;
+}
+
+/* Invisible but still there, so the keyboard and screen readers can use it. */
+.camera input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+label,
+legend {
+  font-weight: 700;
+}
+
+form > label,
+.fields label {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+input {
+  padding: 0 1.25rem;
+  caret-color: var(--dark);
+}
+
+/* White on a coloured page is seen by its fill. On pale mint it needs a line too. */
+input:not(.pick input, .camera input) {
+  box-shadow: inset 0 0 0 2px var(--dark);
+}
+
+input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 4px #8a0c24;
+}
+
+.search {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search button {
+  background: var(--main);
+  color: var(--on-main);
+}
+
+.sign-in {
+  display: grid;
+}
+
+.fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.controls > input,
+.sign-in input,
+.fields input {
+  width: 100%;
+}
+
+.sign-in input {
+  margin-bottom: 1rem;
+}
+
+.sign-in .error {
+  margin: -0.25rem 0 1rem;
+}
+
+.error {
+  margin-top: 0.5rem;
+  color: var(--error);
+  font-weight: 700;
+}
+
+aside {
+  margin-top: auto;
+  padding: 1.25rem 0;
+  font-size: 1rem;
+}
+
+aside h2 {
+  margin-bottom: 0.25rem;
+  font-size: 1.0625rem;
+  letter-spacing: 0;
+}
+
+aside ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+aside button {
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  font-size: 1rem;
+}
+
+.rating b {
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+
+.history > .rating {
+  display: flow-root;
+  margin-top: 0.75rem;
+}
+
+.history > .rating b {
+  display: block;
+  margin-left: -0.04em;
+  font-size: min(8rem, 33vw);
+  line-height: 0.85;
+}
+
+.near li {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  gap: 0 1rem;
+  grid-template-rows: 1fr 1fr;
+  margin-top: 1.5rem;
+}
+
+.near li > div {
+  align-self: end;
+}
+
+.near li:first-child {
+  clear: both;
+}
+
+.near .bottle {
+  grid-row: 1 / 3;
+  height: 9rem;
+}
+
+.near .rating {
+  margin-top: 0.5rem;
+}
+
+.near .rating b {
+  margin-right: 0.25rem;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+}
+
+.plain {
+  display: block;
+  align-self: flex-start;
+  min-height: 2.75rem;
+  padding: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font-size: 1.0625rem;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+.story > .plain {
+  margin-top: 0.25rem;
+}
+
+.history + .plain {
+  margin-top: 1.25rem;
+}
+
+.plain:hover {
+  background: none;
+  text-decoration-thickness: 4px;
+}
+
+/* Stays under the thumb while the page scrolls. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  margin: auto calc(-1 * var(--edge)) 0;
+  padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  background: var(--page);
+}
+
+.actions :is(h2, .main, .wide, .error) {
+  grid-column: 1 / -1;
+}
+
+.actions h2 {
+  margin: 0.25rem;
+}
+
+fieldset {
+  min-width: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: 0.625rem;
+  font-size: 1.1875rem;
+}
+
+small {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+/* A choice you tap: the real radio or checkbox lies invisibly over its label. */
+.pick {
+  position: relative;
+  min-height: 3rem;
+  display: grid;
+  place-items: center;
+  padding: 0 1.125rem;
+  border-radius: 2rem;
+  background: #fff;
+  color: var(--dark);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 150ms ease-out;
+}
+
+.pick:hover {
+  background: #eef5f1;
+}
+
+.pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pick:has(:checked) {
+  background: var(--dark);
+  color: #fff;
+}
+
+.swatch {
+  grid-auto-flow: column;
+  gap: 0.5rem;
+  padding-left: 0.625rem;
+}
+
+.swatch::before {
+  content: "";
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--tile);
+}
+
+.scores {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 4.25rem));
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.scores .pick {
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 0;
+  font-size: 1.625rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.half {
+  width: fit-content;
+  margin-top: 0.625rem;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.pair .pick {
+  min-height: 3.75rem;
+  font-size: 1.25rem;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Windows high contrast removes the fill, so show the choice another way. */
+@media (forced-colors: active) {
+  .pick:has(:checked) {
+    outline: 3px solid;
+  }
+
+  .bottle,
+  .edge {
+    forced-color-adjust: none;
+  }
+}
+
+.controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.controls input[type="search"] {
+  margin-top: -0.375rem;
+}
+
+/* One bar with the chosen part filled. */
+.switch {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border-radius: 2rem;
+  background: #fff;
+}
+
+.switch .pick {
+  padding: 0 0.25rem;
+}
+
+/* Read out by screen readers, not shown. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The shelves. An open wine takes a whole row, and the next one fills the gap. */
+.bottles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  grid-auto-flow: dense;
+  gap: 1.5rem 0;
+  margin: 0 calc(-1 * var(--edge));
+}
+
+.bottles li {
+  position: relative;
+}
+
+.bottles li > button {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.bottles li > button:hover strong {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.bottles li > button:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The shelf goes on past the last bottle. */
+.bottles li:last-child:not(.open)::after {
+  content: "";
+  position: absolute;
+  top: 13rem;
+  left: 100%;
+  width: 100vw;
+  height: 1.625rem;
+  background: var(--dark);
+}
+
+.bottles li > button > span {
+  display: block;
+  padding: 0.5rem 0.375rem 0;
+  overflow-wrap: anywhere;
+}
+
+.bottles :is(strong, small, em) {
+  display: block;
+}
+
+.bottles strong {
+  font-weight: 700;
+  /* Small enough for a 14-letter word to fit under a bottle. */
+  font-size: 0.875rem;
+}
+
+.bottles small {
+  margin-top: 0.125rem;
+  font-size: 0.875rem;
+}
+
+.bottles em {
+  width: fit-content;
+  margin: 0.375rem auto 0;
+  padding: 0.1875rem 0.625rem;
+  border-radius: 1rem;
+  background: var(--dark);
+  color: #fff;
+  font-size: 0.875rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.bottles .open {
+  grid-column: 1 / -1;
+  padding: 1.25rem var(--edge);
+  background: var(--page);
+  color: var(--ink);
+}
+
+.bottles .open:not([data-wine]) {
+  background: #fff;
+}
+
+.bottles .open > button {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  text-align: left;
+}
+
+.open .bottle {
+  flex: none;
+  margin: 0;
+}
+
+.bottles .open > button > span {
+  padding: 0;
+}
+
+.open strong {
+  font-size: 1.875rem;
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}
+
+.open small {
+  margin-top: 0.5rem;
+  font-size: 1.0625rem;
+}
+
+.open em {
+  margin: 0.625rem 0 0;
+}
+
+.more {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.more .rating b {
+  display: block;
+  font-size: 3.25rem;
+  line-height: 0.95;
+}
+
+.more .tags {
+  margin-top: 0.5rem;
+}
+
+.more .tags button {
+  min-height: 3rem;
+  font-size: 1.0625rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  // Cloudflare serves the finished files in out/ as they are; there is no server code.
+  "name": "decant",
+  "compatibility_date": "2026-12-28",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  },
+  "workers_dev": true,
+  // Without this, every upload also gets a public address of its own.
+  "preview_urls": false,
+  "send_metrics": false
+}
