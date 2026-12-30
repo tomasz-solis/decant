@@ -88,7 +88,7 @@ const sameWine = (a: Wine, b: Wine) =>
     ? sameMaker(words(a.producer), words(b.producer)) && alike(a, b) >= 0.5
     : a.name === b.name || overlap(a.name, b.name) === 1);
 
-/** The same wine in the cellar. A bottle of the same year wins over another year. */
+/** The same wine in the cellar. A bottle of the same year, or also without one, wins over another year. */
 export function hadBefore(wine: Wine | Bottle, cellar: Bottle[]): Bottle | null {
   // A wine picked from the cellar is itself, whatever is missing on its label.
   const itself = "id" in wine && cellar.find((bottle) => bottle.id === wine.id);
@@ -97,7 +97,7 @@ export function hadBefore(wine: Wine | Bottle, cellar: Bottle[]): Bottle | null 
     .filter((bottle) => sameWine(bottle, wine))
     .map((bottle) => ({
       bottle,
-      rank: alike(bottle, wine) + (wine.vintage !== null && bottle.vintage === wine.vintage ? 1 : 0),
+      rank: alike(bottle, wine) + (bottle.vintage === wine.vintage ? 1 : 0),
     }))
     .sort((a, b) => b.rank - a.rank);
   return ranked[0]?.bottle ?? null;

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buy } from "../app/changes.ts";
 import { closest, hadBefore, title, words, type Bottle, type Wine } from "../app/match.ts";
 import { CELLAR, SHOP } from "../app/sample.ts";
 
@@ -15,6 +16,13 @@ test("a wine you had is found, and the same year wins over another year", () => 
   assert.equal(hadBefore(otherYear, CELLAR)?.vintage, 2019);
   assert.equal(hadBefore({ ...had, vintage: null }, CELLAR)?.name, had.name);
   assert.equal(hadBefore(unrated, CELLAR)?.rating, null);
+});
+
+test("a wine without a year finds the bottle without one, so buying it again adds nothing", () => {
+  const undated: Bottle = { ...CELLAR[0]!, id: 90, vintage: null };
+  const cellar = [...CELLAR, undated];
+  assert.equal(hadBefore({ ...had, vintage: null }, cellar), undated);
+  assert.equal(buy({ ...had, vintage: null }, cellar).length, cellar.length);
 });
 
 test("another producer's wine, or the red of a white, is not the same wine", () => {
